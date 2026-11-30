@@ -40,7 +40,7 @@ html,body,[class*="css"],.stApp{font-family:'Segoe UI',Inter,Arial,sans-serif;co
 .stApp{background:#fff}
 header[data-testid="stHeader"]{background:rgba(255,255,255,.94);border-bottom:1px solid #e5ebf4}
 #MainMenu,footer{visibility:hidden}
-.block-container{max-width:1650px;padding:0.7rem 2.2rem 3.2rem}
+.block-container{max-width:1650px;padding:4rem 2.2rem 3.2rem}
 [data-testid="stSidebar"]{background:linear-gradient(155deg,#f8fafe 0%,#f2f6fc 100%);border-right:1px solid #e1e8f2}
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"]{padding:1.1rem .9rem 1.5rem}
 [data-testid="stSidebar"] label{font-size:.82rem}
