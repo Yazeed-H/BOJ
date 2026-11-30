@@ -1,147 +1,208 @@
-"""BOJ simulator: IS–LM is the main model; Taylor Rule is a separate extension."""
-from dataclasses import replace
+"""Bank of Japan | Macroeconomic Policy Simulator V6."""
+from dataclasses import asdict
+from pathlib import Path
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
-from textbook_model import (CourseParameters, solve_course, is_nominal_rate,
-                            lm_rate, pc_price, pc_inflation, taylor_rate, apply_shock)
+from config import get_baseline, BASELINE_LABEL, BASELINE_PERIOD
+from model import apply_shocks, solve, is_interest, lm_interest, price_level, investment, baseline_checks
+from var_io import load_irf
 
-st.set_page_config(page_title='BOJ | Macroeconomic Policy Simulator', page_icon='🇯🇵', layout='wide')
-st.title('Bank of Japan | Macroeconomic Policy Simulator')
-st.caption('IS–LM main framework · Taylor Rule comparison based on Kurlat Chapters 14–15 and Kazakova Lecture 8')
+st.set_page_config(page_title='BOJ | Macroeconomic Policy Simulator',page_icon='🏦',layout='wide',initial_sidebar_state='expanded')
+st.markdown('''<style>
+.block-container{padding-top:1.35rem;max-width:1500px}
+h1{font-size:2.15rem!important;font-weight:750!important;letter-spacing:-.03em}
+h2{font-size:1.35rem!important}
+div[data-testid="stMetric"]{background:#f5f8fc;border:1px solid #e5eaf1;border-radius:12px;padding:14px}
+[data-testid="stSidebar"]{background:#f8fafc}
+div[data-testid="stSidebar"] h3{font-size:1rem}
+</style>''',unsafe_allow_html=True)
 
-page=st.sidebar.radio('Navigation', ['Main Model — IS–LM', 'Extension — Taylor Rule'], index=0)
-main_model=page.startswith('Main')
-st.sidebar.caption('The IS–LM framework is the main project model. Taylor Rule is a separate comparison.')
+COLOR_IS='#245eab'; COLOR_LM='#334155'; COLOR_PC='#087e8b'; COLOR_BASE='#94a3b8'
+
+
+def style_fig(fig, height=420):
+    fig.update_layout(height=height,template='plotly_white',margin=dict(l=18,r=18,t=35,b=26),
+        paper_bgcolor='white',plot_bgcolor='white',font=dict(family='Arial',size=12,color='#334155'),
+        legend=dict(orientation='h',y=-.22,x=0),hovermode='closest')
+    fig.update_xaxes(showline=True,linecolor='#cbd5e1',gridcolor='#eef2f7',zeroline=False)
+    fig.update_yaxes(showline=True,linecolor='#cbd5e1',gridcolor='#eef2f7',zeroline=False)
+    return fig
+
+
+def draw_is_lm(base, after, bpar, apar):
+    yl=min(base.y,after.y); yh=max(base.y,after.y)
+    span=max(.14,(yh-yl)*3.4,yl*.26)
+    low=max(max(bpar.g,apar.g)+1e-5,yl-span/2)
+    high=min(min(bpar.a1,apar.a1)*.985,yh+span/2)
+    if high<=low: high=low+.05
+    ys=np.linspace(low,high,340)
+    fig=go.Figure()
+    for par,eq,tag,dash,opacity in [(bpar,base,'Baseline','dash',.65),(apar,after,'Scenario','solid',1.)]:
+        is_vals=np.array([is_interest(y,par) for y in ys])*100
+        lm_vals=np.array([lm_interest(y,eq.p,par) for y in ys])*100
+        if np.isfinite(is_vals).any():
+            fig.add_trace(go.Scatter(x=ys,y=is_vals,mode='lines',name='IS · '+tag,line=dict(color=COLOR_IS,width=2.5,dash=dash),opacity=opacity))
+        fig.add_trace(go.Scatter(x=ys,y=lm_vals,mode='lines',name='LM · '+tag,line=dict(color=COLOR_LM,width=2.5,dash=dash),opacity=opacity))
+    for eq,label,col in [(base,'E₀',COLOR_BASE),(after,'E₁','#14805f')]:
+        fig.add_trace(go.Scatter(x=[eq.y],y=[eq.i*100],mode='markers+text',name=label,
+            marker=dict(size=11,color=col,line=dict(color='white',width=1)),text=[label],textposition='top right',showlegend=False))
+    rate_min=min(base.i,after.i)*100; rate_max=max(base.i,after.i)*100
+    band=max(2.0,(rate_max-rate_min)*2.7)
+    fig.update_yaxes(range=[rate_min-band,rate_max+band],title='Nominal interest rate i (%)')
+    fig.update_xaxes(title='Current output Y (model units)')
+    return style_fig(fig)
+
+
+def draw_pc(base,after,bpar,apar):
+    yl=min(base.y,after.y); yh=max(base.y,after.y)
+    low=max(max(bpar.g,apar.g)+1e-4,yl-max(.08,(yh-yl)*1.1))
+    high=min(min(bpar.a1,apar.a1)*.98,yh+max(.08,(yh-yl)*1.1))
+    ys=np.linspace(low,high,330)
+    fig=go.Figure()
+    for par,eq,tag,dash,op in [(bpar,base,'Baseline','dash',.65),(apar,after,'Scenario','solid',1.)]:
+        vals=np.array([price_level(float(y),eq.i,par) for y in ys],dtype=float)
+        vals[~np.isfinite(vals)]=np.nan
+        vals[(vals<0.1)|(vals>max(3.0,base.p*3,after.p*3))]=np.nan
+        fig.add_trace(go.Scatter(x=ys,y=vals*100,mode='lines',name='PC · '+tag,
+            line=dict(color=COLOR_PC,width=2.7,dash=dash),opacity=op))
+    for eq,label,col in [(base,'E₀',COLOR_BASE),(after,'E₁','#14805f')]:
+        fig.add_trace(go.Scatter(x=[eq.y],y=[eq.p*100],mode='markers+text',name=label,
+            marker=dict(size=11,color=col,line=dict(color='white',width=1)),text=[label],textposition='top right',showlegend=False))
+    vals=[base.p*100,after.p*100]
+    band=max(5,(max(vals)-min(vals))*2.8)
+    fig.update_yaxes(range=[min(vals)-band,max(vals)+band],title='Price level (index, P₀ = 100)')
+    fig.update_xaxes(title='Current output Y (model units)')
+    return style_fig(fig)
+
+
+def title(subtitle):
+    st.title('🏛️ BOJ Macroeconomic Policy Simulator')
+    st.caption('Bank of Japan · ECON 9503 · '+subtitle)
+
+baseline=get_baseline()
+if 'shocks' not in st.session_state:
+    st.session_state.shocks={'a1':0.0,'a2':0.0,'money':0.0,'g':0.0,'pi_e':0.0,'beta':0.0}
+
+def reset_shocks():
+    for key in st.session_state.shocks:
+        st.session_state.shocks[key] = 0.0
+        st.session_state['shock_'+key] = 0.0
+
 with st.sidebar:
-    st.header('Economic shock')
-    if main_model:
-        options=['No shock','Increase money supply','Higher expected future inflation',
-                 'Lower discount factor (impatience)','Higher government spending']
-    else:
-        options=['No shock','Higher expected future inflation','Lower discount factor (impatience)',
-                 'Higher government spending','Cost-push shock',
-                 'Policy-rate shock','Change inflation expectations (PC)']
-    shock=st.selectbox('Shock type',options)
-    size=st.slider('Shock magnitude',-40.0,40.0,10.0,1.0,
-        help='Money supply and beta shocks: percent changes; inflation and policy-rate shocks: percentage points; government purchases: output units.')
-    st.header('IS parameters')
-    beta=st.slider('Discount factor (β)',0.2,0.99,0.5,0.01)
-    pi_future=st.slider('Expected future inflation (π, %)',-10.,20.,0.,.5)/100
-    g=st.slider('Government purchases (G)',0.,.5,0.,.01)
-    if main_model:
-        st.header('LM / Price parameters')
-        lam=st.slider('Money demand parameter (λ)',.2,3.,1.,.1)
-        ms=st.slider('Money supply (Mˢ)',.2,3.,1.,.05)
-        p1=st.slider('Reference price level (p₁)',.5,2.,1.,.05)
-        y_n=st.number_input('Reference output (Yᴺ)',value=.68,step=.05)
-        price_slope=st.slider('Price-level PC slope',0.,1.,.25,.05)
-        r_n=0.; pi_exp=.02; pi_target=.02; pc_a=.05; ta=.5; tb=.5
-    else:
-        # Money supply is not chosen independently in this operating regime.
-        lam=1.; ms=1.; p1=1.; price_slope=.25
-        st.header('Phillips Curve / Taylor Rule')
-        y_n=st.number_input('Natural output (Yᴺ)',value=.68,step=.05)
-        r_n=st.slider('Natural real interest rate (rᴺ, %)',-5.,8.,0.,.25)/100
-        pi_exp=st.slider('Expected inflation E(π₁), %',-2.,8.,2.,.25)/100
-        pi_target=st.slider('Inflation target (π*, %)',0.,5.,2.,.25)/100
-        pc_a=st.slider('Inflation Phillips Curve slope (a_PC)',0.,.3,.05,.01)
-        ta=st.slider('Taylor inflation response (a)',0.,3.,.5,.1)
-        tb=st.slider('Taylor output response (b)',0.,3.,.5,.1)
+    st.markdown('### Navigation')
+    page=st.radio('Page',['Main Model — IS–LM','VAR — Impulse Response Analysis'],label_visibility='collapsed')
+    st.divider()
 
-p=CourseParameters(beta=beta, expected_future_pi=pi_future, lam=lam,p1=p1,
-    money_supply=ms, g=g,y_n=y_n,r_n=r_n,pi_expected=pi_exp,pi_target=pi_target,
-    pc_a=pc_a,taylor_a=ta,taylor_b=tb,price_pc_slope=price_slope)
-regime='Money Supply / IS-LM' if main_model else 'Taylor Rule / IS-PC'
-try:
-    shocked_p=apply_shock(p,shock,size)
-    before=solve_course(p,regime)
-    after=solve_course(shocked_p,regime)
-except (ValueError,ZeroDivisionError,OverflowError) as exc:
-    st.error(f'No equilibrium found for these inputs: {exc}')
-    st.stop()
+if page.startswith('Main'):
+    title('Structural IS–LM + partially sticky prices')
+    with st.sidebar:
+        st.markdown('### Economic Shock Controls')
+        st.caption('Changes relative to the saved baseline')
+        defs=[('a1','Current productivity · A₁ (%)',-20.,20.,1.),
+              ('a2','Future productivity · A₂ (%)',-20.,20.,1.),
+              ('money','Money supply · Mˢ (%)',-20.,20.,1.),
+              ('g','Government spending · G (%)',-20.,20.,1.),
+              ('pi_e','Expected inflation · πᵉ (pp)',-3.,3.,.25),
+              ('beta','Discount factor · β (%)',-10.,.2,.1)]
+        for key,label,mn,mx,step in defs:
+            current=st.session_state.shocks[key]
+            st.session_state.shocks[key]=st.slider(label,min_value=mn,max_value=mx,
+                value=float(max(mn,min(mx,current))),step=step,key='shock_'+key)
+        st.button('↺ Reset to Baseline',use_container_width=True,on_click=reset_shocks)
+        with st.expander('Baseline parameters'):
+            st.caption('Values used by the numerical model')
+            st.dataframe(pd.DataFrame([{'parameter':key,'value':round(val,6)} for key,val in asdict(baseline).items()]),
+                         hide_index=True,use_container_width=True)
 
-st.header('IS–LM Model' if main_model else 'Taylor Rule — Policy Comparison')
-if main_model:
-    st.write('Goods-market equilibrium, money-market equilibrium and price adjustment. The price-level PC and LM are linked, so changes in the price level also change the LM relationship.')
+    st.caption('**'+BASELINE_LABEL+'** · '+BASELINE_PERIOD)
+    try:
+        eq0=solve(baseline)
+        shockp=apply_shocks(baseline,st.session_state.shocks)
+        eq1=solve(shockp,reference_y=eq0.y)
+    except (ValueError,ZeroDivisionError,OverflowError) as err:
+        st.error(str(err))
+        st.info('Reset the shock sliders or use smaller changes to restore a feasible equilibrium.')
+        st.stop()
+
+    labels=[('Output (Y)',eq1.y,eq0.y,'',3),('Nominal interest (i)',eq1.i*100,eq0.i*100,'%',2),
+            ('Price level (P)',eq1.p*100,eq0.p*100,'',2)]
+    mcols=st.columns(3)
+    for slot,(name,new,old,suffix,n) in zip(mcols,labels):
+        delta=new-old
+        dunit=' pp' if suffix=='%' else ''
+        slot.metric(name,f'{new:.{n}f}{suffix}',f'{delta:+.{n}f}{dunit}',delta_color='off')
+    left,right=st.columns(2,gap='large')
+    with left:
+        st.subheader('IS–LM Diagram')
+        st.plotly_chart(draw_is_lm(eq0,eq1,baseline,shockp),use_container_width=True)
+    with right:
+        st.subheader('Phillips Curve · Price Level')
+        st.plotly_chart(draw_pc(eq0,eq1,baseline,shockp),use_container_width=True)
+    st.caption('LM curves hold the corresponding equilibrium price level fixed. PC curves hold the corresponding equilibrium investment/interest-rate conditions fixed. Each displayed equilibrium is solved jointly from all structural conditions.')
+    st.subheader('Equilibrium Results')
+    table=[]
+    for name,x0,x1,unit in [('Output Y',eq0.y,eq1.y,'model units'),
+          ('Nominal interest i',eq0.i*100,eq1.i*100,'%'),('Price level',eq0.p*100,eq1.p*100,'index'),
+          ('Investment K',eq0.k,eq1.k,'model units'),('Current consumption c₁',eq0.c1,eq1.c1,'model units'),
+          ('Future consumption c₂',eq0.c2,eq1.c2,'model units'),('Labor L',eq0.labor,eq1.labor,'share'),
+          ('Real interest r',eq0.r*100,eq1.r*100,'%')]:
+        table.append({'Variable':name,'Baseline':round(x0,5),'Scenario':round(x1,5),'Change':round(x1-x0,5),'Unit':unit})
+    st.dataframe(pd.DataFrame(table),hide_index=True,use_container_width=True)
+    with st.expander('Structural equations and consistency checks'):
+        st.latex(r"A_2 F_2'(K)=1+r,\quad u'(c_1)=\beta(1+r)u'(c_2)")
+        st.latex(r"Y_1=c_1+K+G,\quad c_2=\frac{A_2}{2}\sqrt K,\quad Y_1=A_1 L")
+        st.latex(r"\frac{M^S}{P}=\frac{\lambda Y_1}{1+i},\quad r=i-\pi^e")
+        st.latex(r"P=\frac{\mu P^S}{1-(1-\mu)\frac{\eta}{\eta-1}\frac{\chi c_1}{A_1-Y_1}}")
+        st.caption('Max absolute baseline residual: '+f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
+        st.caption('The course price-setting relationship is extended here to endogenous investment and government purchases.')
 else:
-    st.write('A secondary comparison using an interest-rate rule and the expectations-augmented inflation Phillips Curve. This is separate from the main IS–LM model.')
-
-m1,m2,m3,m4=st.columns(4)
-m1.metric('Output (Y₁)',f"{after['Y1']:.3f}",f"{after['Y1']-before['Y1']:+.3f}")
-m2.metric('Nominal interest rate (i)',f"{after['i']*100:.2f}%",f"{(after['i']-before['i'])*100:+.2f} pp")
-if main_model:
-    m3.metric('Price level (p₁)',f"{after['price_level']:.3f}",f"{after['price_level']-before['price_level']:+.3f}")
-else:
-    m3.metric('Inflation (π₁)',f"{after['pi1']*100:.2f}%",f"{(after['pi1']-before['pi1'])*100:+.2f} pp")
-m4.metric('Output gap (Y₁−Yᴺ)',f"{after['output_gap']:+.3f}")
-
-def y_range():
-    low=max(.01,min(before['Y1'],after['Y1'],p.y_n)*.55)
-    high=max(before['Y1'],after['Y1'],p.y_n)*1.55
-    return np.linspace(low,max(high,low+.25),450)
-
-def draw_is():
-    ys=y_range(); fig,ax=plt.subplots(figsize=(7,4.6),layout='constrained')
-    for par,tag,style in [(p,'Before','--'),(shocked_p,'After','-')]:
-        ax.plot(ys,100*is_nominal_rate(ys,par),style,c='#2563eb',lw=2,label=f'IS — {tag}')
-        policy=lm_rate(ys,par) if main_model else taylor_rate(ys,par)
-        ax.plot(ys,100*policy,style,c='#dc2626',lw=2,label=f'{"LM" if main_model else "Taylor Rule"} — {tag}')
-    for sol,name,col in [(before,'E₀','#64748b'),(after,'E₁','#16a34a')]:
-        ax.scatter(sol['Y1'],sol['i']*100,s=75,c=col,zorder=5)
-        ax.annotate(name,(sol['Y1'],sol['i']*100),xytext=(7,7),textcoords='offset points')
-    rates=[before['i']*100,after['i']*100]
-    lim=max(15,abs(rates[1]-rates[0])*3)
-    ax.set_ylim(min(rates)-lim,max(rates)+lim)
-    ax.set_xlabel('Current output (Y₁)');ax.set_ylabel('Nominal interest rate (i, %)')
-    ax.set_title('IS–LM Equilibrium' if main_model else 'IS and Taylor Rule')
-    ax.legend(fontsize=8);ax.grid(alpha=.2)
-    return fig
-
-def draw_pc():
-    ys=y_range();fig,ax=plt.subplots(figsize=(7,4.6),layout='constrained')
-    for par,tag,style in [(p,'Before','--'),(shocked_p,'After','-')]:
-        values=pc_price(ys,par) if main_model else 100*pc_inflation(ys,par)
-        ax.plot(ys,values,style,lw=2,c='#0d9488',label=f'PC — {tag}')
-    for sol,name,col in [(before,'E₀','#64748b'),(after,'E₁','#16a34a')]:
-        value=sol['price_level'] if main_model else 100*sol['pi1']
-        ax.scatter(sol['Y1'],value,s=75,c=col,zorder=5)
-        ax.annotate(name,(sol['Y1'],value),xytext=(7,7),textcoords='offset points')
-    ax.axvline(p.y_n,ls=':',c='gray',lw=1,label='Yᴺ')
-    ax.set_xlabel('Current output (Y₁)')
-    ax.set_ylabel('Price level (p₁)' if main_model else 'Inflation (π₁, %)')
-    ax.set_title('Price-Level Phillips Curve' if main_model else 'Expectations-Augmented Phillips Curve')
-    ax.grid(alpha=.2);ax.legend(fontsize=8)
-    return fig
-
-tab_graph,tab_equations,tab_export=st.tabs(['Equilibrium diagrams','Equations & interpretation','Results & CSV'])
-with tab_graph:
-    l,r=st.columns(2)
-    with l:
-        fig=draw_is();st.pyplot(fig);plt.close(fig)
-    with r:
-        fig=draw_pc();st.pyplot(fig);plt.close(fig)
-with tab_equations:
-    st.subheader('Model equations')
-    st.latex(r'\mathrm{IS:}\quad Y_1=\frac{2+\beta}{16\beta(1+i-\pi)^2}+G')
-    if main_model:
-        st.latex(r'\mathrm{PC\ (price\ level):}\quad p_1(Y_1)=\bar p_1\exp\!\left(\gamma_p(Y_1-Y^N)\right)')
-        st.latex(r'\mathrm{LM:}\quad i=\frac{\lambda\,p_1(Y_1)}{M^S}Y_1-1')
-        st.write('Price adjustment is linked to money-market equilibrium: when p₁ changes, real money balances and the LM relationship change as well.')
-        st.write('With fixed nominal money supply, a higher price level reduces real balances, shifting LM upward. We solve the IS equation together with this price-adjusted LM relation.')
+    title('Empirical VAR · impulse responses')
+    with st.sidebar:
+        st.markdown('### VAR Controls')
+        uploaded=st.file_uploader('IRF results (CSV)',type='csv')
+    local_path=Path(__file__).parent/'data'/'irf_results.csv'
+    source=uploaded if uploaded is not None else (local_path if local_path.exists() else None)
+    if source is None:
+        st.subheader('Impulse Response Functions')
+        st.info('Awaiting Member 5’s estimated VAR results. Upload a CSV in the sidebar or place `data/irf_results.csv` in the project to populate the charts.')
+        st.markdown('**Expected CSV columns:** `shock`, `horizon`, `variable`, `response`, `lower`, `upper`.')
+        st.markdown('One row per shock × horizon × response variable. Confidence bounds must use the same units as responses.')
+        st.code('shock,horizon,variable,response,lower,upper\nMonetary tightening,0,Output,...,...,...',language='text')
     else:
-        st.latex(r'\mathrm{PC:}\quad \pi_1-E(\pi_1)=a_{PC}(Y_1-Y^N)+u')
-        st.latex(r'\mathrm{Taylor:}\quad i=r^N+\pi_1+a(\pi_1-\pi^*)+b(Y_1-Y^N)+m')
-        st.write('The Phillips Curve and Taylor Rule determine inflation and the policy rate in this alternative framework.')
-        st.write('The Taylor Rule is an alternative interest-rate setting assumption. Money supply is not an independent policy input in this comparison.')
-    st.write('Notation: π represents expected inflation between periods 1 and 2; π₁ denotes current inflation.')
-with tab_export:
-    rows=[]
-    for name,sol in [('Before',before),('After',after)]:
-        rows.append({'Scenario':name,'Y1':sol['Y1'],'Nominal interest rate (%)':sol['i']*100,
-            'Price level p1':sol['price_level'],'Inflation (%)':sol['pi1']*100,'Output gap':sol['output_gap']})
-    frame=pd.DataFrame(rows)
-    st.dataframe(frame,use_container_width=True)
-    st.download_button('Download results as CSV',frame.to_csv(index=False),file_name='boj_simulation.csv',mime='text/csv')
-    st.caption(f"Model equation residuals: IS {after['is_residual']:.2e}; policy {after['policy_residual']:.2e}.")
+        try:
+            data=load_irf(source)
+        except (ValueError,TypeError,KeyError) as err:
+            st.error(f'Unable to load VAR results: {err}')
+            st.stop()
+        shocks=sorted(data.shock.unique())
+        with st.sidebar:
+            shock=st.selectbox('Shock type',shocks)
+            subset=data[data.shock==shock]
+            max_h=int(subset.horizon.max())
+            horizon=st.slider('Response horizon',0,max_h,max_h) if max_h>0 else 0
+            st.caption('Shock identification and units must be documented by Member 5.')
+        subset=data[(data.shock==shock)&(data.horizon<=horizon)]
+        st.subheader('Impulse Response Functions')
+        cols=st.columns(2)
+        variables=sorted(subset.variable.unique())
+        for idx,var in enumerate(variables):
+            df=subset[subset.variable==var].sort_values('horizon')
+            x=df.horizon.to_list()
+            fig=go.Figure()
+            fig.add_trace(go.Scatter(x=x+x[::-1],y=df.upper.to_list()+df.lower.to_list()[::-1],
+                fill='toself',fillcolor='rgba(36,94,171,.15)',line=dict(color='rgba(0,0,0,0)'),
+                hoverinfo='skip',name='Confidence interval'))
+            fig.add_trace(go.Scatter(x=x,y=df.response,mode='lines+markers',line=dict(color=COLOR_IS,width=2.5),
+                marker=dict(size=4),name='Impulse response'))
+            fig.add_hline(y=0,line_dash='dash',line_color='#94a3b8')
+            fig.update_layout(title=var)
+            fig.update_xaxes(title='Horizon (periods)')
+            fig.update_yaxes(title='Response (units supplied by Member 5)')
+            with cols[idx%2]:
+                st.plotly_chart(style_fig(fig,350),use_container_width=True)
+        st.caption('IRFs describe identified shock responses, conditional on no additional unexpected shocks. They are not mechanically the path to the IS–LM equilibrium.')
+        st.download_button('Download selected IRF data',subset.to_csv(index=False).encode(),
+                           file_name='boj_irf_selected.csv',mime='text/csv')

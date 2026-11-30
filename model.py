@@ -1,106 +1,150 @@
-"""Illustrative, linearized forward-looking 3-equation NK model.
+"""Course-based two-period IS–LM with partially sticky prices.
 
-Deviations from a zero-gap steady state; inflation and nominal interest rate
-are expressed in percentage-point deviations from their steady-state values.
-All parameters are illustrative, not estimates for Japan.
+The investment, Euler and clearing conditions follow ECON 9503 / Kurlat.
+Price-setting extends Kurlat 14.7 (which uses exogenous investment) to
+endogenous investment K and government demand G. Parameters are calibrated
+for an internally consistent DEMONSTRATION baseline, not observed Japan values.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import numpy as np
+from scipy.optimize import brentq
 
 
 @dataclass(frozen=True)
-class NKParameters:
-    beta: float = 0.99
-    sigma: float = 1.0
-    kappa: float = 0.15
-    phi_pi: float = 1.5
-    phi_x: float = 0.5
-    persistence: float = 0.55
-    horizon: int = 24
-    inflation_target: float = 2.0
-    steady_nominal_rate: float = 2.5
+class Parameters:
+    beta: float = 0.9975
+    mu: float = 0.65             
+    a1: float = 1.4
+    a2: float = 1.0
+    lam: float = 1.0
+    chi: float = 1.0
+    money: float = 1.0
+    g: float = 0.07
+    pi_e: float = 0.02
+    p_sticky: float = 1.0
 
 
-def solve_nk(params: NKParameters, shock_type: str, magnitude: float, duration: int = 1):
-    """Solve an anticipated, perfect-foresight linear rational-expectations path.
+@dataclass(frozen=True)
+class Equilibrium:
+    y: float
+    i: float
+    p: float
+    k: float
+    c1: float
+    c2: float
+    labor: float
+    r: float
 
-    x_t = x_{t+1} - (i_gap_t - pi_gap_{t+1} - rn_gap_t)/sigma + d_t
-    pi_gap_t = beta*pi_gap_{t+1} + kappa*x_t + u_t
-    i_gap_t = phi_pi*pi_gap_t + phi_x*x_t + m_t
 
-    Terminal conditions: x_T = 0 and pi_gap_T = 0.
-    Shocks: demand d_t, supply/cost-push u_t, monetary policy m_t,
-    natural real interest rate rn_gap_t. A single shock is switched on.
+def investment(i, p: Parameters):
+    gross_r = 1.0 + i - p.pi_e
+    if gross_r <= 0:
+        raise ValueError('1 + real interest rate must be positive')
+    return p.a2 ** 2 / (16.0 * gross_r ** 2)
+
+
+def consumption2(k, p):
+    return p.a2 * np.sqrt(k) / 2.0
+
+
+def is_interest(y, p):
+    if y <= p.g or p.beta <= 0 or p.a2 <= 0:
+        return np.nan
+    return p.pi_e - 1.0 + np.sqrt(p.a2**2 * (2.0 + p.beta) / (16.0 * p.beta * (y - p.g)))
+
+
+def price_level(y, i, p):
+    k = investment(i, p)
+    c1 = y - k - p.g
+    labor = y / p.a1
+    if not (0 < labor < 1 and c1 > 0 and 0 < p.mu < 1 and p.eta > 1 and p.chi > 0):
+        return np.nan
+    mc = p.chi * c1 / (p.a1 - y)
+    denominator = 1.0 - (1.0 - p.mu) * p.eta / (p.eta - 1.0) * mc
+    if denominator <= 0:
+        return np.nan
+    return p.mu * p.p_sticky / denominator
+
+
+def lm_interest(y, price, p):
+    return p.lam * price * y / p.money - 1.0
+
+
+def residual(y, p):
+    i = is_interest(y, p)
+    if not np.isfinite(i):
+        return np.nan
+    try:
+        price = price_level(y, i, p)
+    except (ValueError, OverflowError, ZeroDivisionError):
+        return np.nan
+    if not np.isfinite(price):
+        return np.nan
+    return i - lm_interest(y, price, p)
+
+
+def solve(p, reference_y=None):
+    if not (p.a1 > 0 and p.a2 > 0 and p.money > 0 and p.lam > 0 and
+            p.beta > 0 and p.g >= 0 and 0 < p.mu < 1 and p.eta > 1):
+        raise ValueError('Invalid structural or policy inputs')
+    low = max(p.g + 1e-7, 1e-6)
+    high = p.a1 * (1.0 - 1e-6)
+    if low >= high:
+        raise ValueError('Government spending exceeds available production')
+    grid = np.linspace(low, high, 1100)
+    values = np.array([residual(float(y), p) for y in grid])
+    roots = []
+    for j in range(len(grid)-1):
+        a, b = values[j], values[j+1]
+        if np.isfinite(a) and np.isfinite(b) and a * b < 0:
+            try:
+                roots.append(brentq(lambda y: residual(y,p), grid[j], grid[j+1], xtol=1e-12))
+            except ValueError:
+                pass
+    if not roots:
+        raise ValueError('No economically feasible equilibrium found for this scenario. Reduce the shock size.')
+    target = reference_y if reference_y is not None else 0.5*p.a1
+    y = min(roots, key=lambda v: abs(v-target))
+    i = float(is_interest(y, p))
+    k = float(investment(i, p))
+    c1 = y-k-p.g
+    c2 = float(consumption2(k, p))
+    price = float(price_level(y, i, p))
+    return Equilibrium(y, i, price, k, c1, c2, y/p.a1, i-p.pi_e)
+
+
+def make_demo_baseline():
+    """Produce an exactly consistent demonstrator; replace with Member 4 calibration."""
+    base = Parameters()
+    y0 = 0.70
+    i0 = 0.005
+    p0 = 1.0
+    a2 = np.sqrt(16.0 * base.beta * (y0-base.g) * (1+i0-base.pi_e)**2 / (2+base.beta))
+    k0 = a2**2 / (16.0*(1+i0-base.pi_e)**2)
+    c10 = y0-k0-base.g
+    chi = ((base.eta-1)/base.eta) * (base.a1-y0) / c10
+    lam = base.money*(1+i0)/(p0*y0)
+    return replace(base, a2=float(a2),chi=float(chi),lam=float(lam),p_sticky=p0)
+
+
+def apply_shocks(b, shocks):
+    """Five level % changes and one inflation expectations pp change.
+
+    Beta is a relative percent change (allowed to remain >0 even if >1).
+    All other proportional shocks must preserve positive levels.
     """
-    T = params.horizon
-    if not 1 <= duration <= T:
-        raise ValueError('duration must be between 1 and horizon')
-    if params.sigma <= 0:
-        raise ValueError('sigma must be positive')
-    shocks = {k: np.zeros(T) for k in ('demand', 'supply', 'monetary', 'natural_rate')}
-    if shock_type not in shocks:
-        raise ValueError(f'Unknown shock type: {shock_type}')
-    shocks[shock_type][:duration] = magnitude * (params.persistence ** np.arange(duration))
-
-    # Unknown z = [x_0,...,x_(T-1), pi_0,...,pi_(T-1)]
-    A = np.zeros((2*T, 2*T))
-    b = np.zeros(2*T)
-    for t in range(T):
-        # Substituting the Taylor rule into the Dynamic IS equation:
-        # (1+phi_x/sigma)x_t+(phi_pi/sigma)pi_t
-        #   -x_(t+1)-(1/sigma)pi_(t+1) = d_t+(rn_t-m_t)/sigma
-        A[t, t] = 1 + params.phi_x / params.sigma
-        A[t, T+t] = params.phi_pi / params.sigma
-        if t < T-1:
-            A[t, t+1] = -1
-            A[t, T+t+1] = -1 / params.sigma
-        b[t] = shocks['demand'][t] + (shocks['natural_rate'][t]-shocks['monetary'][t]) / params.sigma
-
-        # NKPC: -kappa*x_t + pi_t - beta*pi_(t+1) = cost-push shock.
-        A[T+t, t] = -params.kappa
-        A[T+t, T+t] = 1
-        if t < T-1:
-            A[T+t, T+t+1] = -params.beta
-        b[T+t] = shocks['supply'][t]
-
-    z = np.linalg.solve(A,b)
-    x, pi = z[:T], z[T:]
-    i_gap = params.phi_pi*pi + params.phi_x*x + shocks['monetary']
-    pi_next = np.r_[pi[1:], 0.0]
-    x_next = np.r_[x[1:], 0.0]
-    real_gap = i_gap - pi_next
-    return {
-        'period': np.arange(T), 'x': x, 'pi_gap': pi, 'i_gap': i_gap,
-        'real_gap': real_gap, 'pi_level': params.inflation_target+pi,
-        'i_level': params.steady_nominal_rate+i_gap,
-        'x_next': x_next, 'pi_next': pi_next, 'shocks': shocks,
-    }
+    mult=lambda key: 1.0 + shocks.get(key, 0.0)/100.0
+    return replace(b,
+        a1=b.a1*mult('a1'), a2=b.a2*mult('a2'),
+        money=b.money*mult('money'), g=b.g*mult('g'),
+        beta=b.beta*mult('beta'), pi_e=b.pi_e+shocks.get('pi_e',0.0)/100.0)
 
 
-def curves_for_period(params: NKParameters, result, t: int = 0):
-    """Plot IS and monetary-policy schedules in (x, ex ante real-rate gap).
-
-    At the selected period, next-period expectations are held fixed along
-    each schedule. This is an illustrative conditional slice of the NK model,
-    not a classical money-supply LM curve.
-    """
-    x_grid = np.linspace(-6, 6, 301)
-    exp_x_next, exp_pi_next = result['x_next'][t], result['pi_next'][t]
-    s = result['shocks']
-    demand, rn, monetary, supply = (s[k][t] for k in ('demand', 'natural_rate','monetary','supply'))
-    # From IS: r_gap = rn + sigma*(E x_next + d - x)
-    is_rate = rn + params.sigma * (exp_x_next + demand - x_grid)
-    # With NKPC holding E pi_next constant, pi = beta E pi_next+kappa*x+u.
-    pc_pi = params.beta*exp_pi_next+params.kappa*x_grid+supply
-    # From Taylor rule: r_gap = phi_pi*pi + phi_x*x +m - E pi_next
-    mp_rate = params.phi_pi*pc_pi+params.phi_x*x_grid+monetary-exp_pi_next
-    return {'x_grid': x_grid, 'is_rate': is_rate, 'mp_rate': mp_rate, 'pc_pi': pc_pi}
-
-
-def test_residuals(params, result):
-    x, pi, i_gap = result['x'], result['pi_gap'], result['i_gap']
-    x_next, pi_next, s = result['x_next'], result['pi_next'], result['shocks']
-    r1 = x-x_next+(i_gap-pi_next-s['natural_rate'])/params.sigma-s['demand']
-    r2 = pi-params.beta*pi_next-params.kappa*x-s['supply']
-    r3 = i_gap-params.phi_pi*pi-params.phi_x*x-s['monetary']
-    return float(max(np.max(np.abs(z)) for z in (r1,r2,r3)))
+def baseline_checks(p, eq):
+    u1=1/eq.c1
+    u2=1/eq.c2
+    k_opt=p.a2/(4*np.sqrt(eq.k))-(1+eq.r)
+    euler=u1-p.beta*(1+eq.r)*u2
+    goods=eq.y-eq.c1-eq.k-p.g
+    money=p.money/eq.p-p.lam*eq.y/(1+eq.i)
+    return dict(investment=k_opt, euler=euler, goods=goods, money=money)
