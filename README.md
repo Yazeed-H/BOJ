@@ -45,3 +45,7 @@ One row per shock x horizon x response variable. Place it at `data/irf_results.c
 ## Chart interpretation
 
 The IS–LM plot holds each respective scenario's equilibrium price fixed when displaying its LM curve; the price-level plot holds each scenario's investment/interest rate conditions fixed. The *equilibrium points themselves* are computed jointly from the structural model. The current model combines a course-based optimizing IS with an extended partially-sticky-price rule; this is a calibrated teaching model, not a fully estimated Japan DSGE.
+
+
+## V7.1 theme compatibility
+V7.1 adds built-in navy/blue CSS fallbacks to `app.py` so that theme color is stable even if the `.streamlit/` hidden folder is not uploaded. The `.streamlit/config.toml` file remains recommended.

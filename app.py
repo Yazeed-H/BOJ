@@ -93,6 +93,39 @@ div[data-testid="stPlotlyChart"]{border-radius:8px;overflow:hidden}
 [data-testid="stTabs"] button{font-weight:600;color:#42556e;border-radius:8px 8px 0 0;padding:8px 13px}
 [data-testid="stTabs"] button[aria-selected="true"]{background:#e6f0fc;color:#103866}
 @media (max-width:1000px){.block-container{padding:.6rem 1rem 2rem}.boj-brand-title{font-size:22px}.boj-page-title{font-size:23px}}
+
+
+/* V7.1: fallback visual styling when Streamlit Cloud has not received
+   .streamlit/config.toml.  Native widgets should NOT default to red. */
+[data-testid="stAppViewContainer"], .stApp {background:#ffffff!important;color:#1d2b3e!important}
+[data-testid="stHeader"] {background-color:#ffffff!important;border-bottom:1px solid #dee6f2!important}
+[data-testid="stSidebar"] {background:#f5f8fd!important;border-right:1px solid #dde6f2!important}
+[data-testid="stSidebar"] * {accent-color:#2365bd}
+[data-testid="stSlider"] [role="slider"] {background-color:#2365bd!important;border-color:#2365bd!important;box-shadow:0 0 0 1px #2365bd!important}
+[data-testid="stSlider"] [data-baseweb="slider"] [style*="background"] {accent-color:#2365bd!important}
+[data-testid="stSlider"] [data-baseweb="slider"] div[style*="rgb(255, 75, 75)"],
+[data-testid="stSlider"] [data-baseweb="slider"] div[style*="rgb(255,75,75)"] {background:#2365bd!important}
+[data-testid="stSlider"] [data-testid="stThumbValue"] {color:#103866!important}
+[data-testid="stSlider"] [data-testid="stTickBar"] {color:#66778e!important}
+button[kind="primary"],button[data-testid="baseButton-primary"],
+[data-testid="stButton"] button[kind="primary"] {background:#103866!important;color:#ffffff!important;border:1px solid #103866!important}
+button[kind="primary"]:hover,button[data-testid="baseButton-primary"]:hover {background:#185394!important;border-color:#185394!important}
+button[kind="secondary"],button[data-testid="baseButton-secondary"] {color:#103866!important;background:#ffffff!important;border:1px solid #c8d6e8!important}
+button[kind="secondary"]:hover,button[data-testid="baseButton-secondary"]:hover {border-color:#2365bd!important;color:#2365bd!important}
+[data-testid="stTabs"] button[aria-selected="true"] {background:#e5f0ff!important;color:#103866!important;border-bottom:2px solid #2365bd!important}
+[data-testid="stTabs"] [data-baseweb="tab-highlight"] {background:#2365bd!important}
+[data-testid="stTabs"] button:hover {color:#103866!important}
+[data-testid="stRadio"] label:has(input:checked) {background:#dceafc!important}
+[data-testid="stRadio"] input {accent-color:#2365bd!important}
+.boj-header {position:relative;z-index:1;padding:16px 0 22px!important;margin-top:0!important;margin-bottom:18px!important;background:#ffffff!important}
+.boj-brand-title{color:#101926!important}
+.boj-brand-sub{color:#59687b!important}
+.boj-page-title{color:#0e1c2e!important}
+.boj-kpi{background:linear-gradient(130deg,#f8fbff,#eaf2fc)!important;border:1px solid #dce7f5!important}
+[data-testid="stVerticalBlockBorderWrapper"] > div,
+[data-testid="stContainer"] {border-color:#dfe7f1}
+[data-testid="stPlotlyChart"] {background:#fff}
+
 </style>
 """, unsafe_allow_html=True)
 
