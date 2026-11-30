@@ -13,7 +13,8 @@ from scipy.optimize import brentq
 @dataclass(frozen=True)
 class Parameters:
     beta: float = 0.9975
-    mu: float = 0.65             
+    mu: float = 0.65 
+    eta: float = 7.0
     a1: float = 1.4
     a2: float = 1.0
     lam: float = 1.0
