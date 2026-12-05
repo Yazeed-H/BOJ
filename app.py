@@ -1,7 +1,6 @@
-"""BOJ Macroeconomic Policy Simulator — V7 visual redesign.
+"""BOJ Macroeconomic Policy Simulator.
 
-Layout: Home / Structural IS-LM / Empirical VAR, inspired by the team's
-approved mockups. Economics, baseline configuration and IRF loading are kept
+Layout: Home / Structural IS-LM / Policy Response & Dynamic Simulation. Economics, baseline configuration and IRF loading are kept
 in separate modules so data calibration requires no interface rewrite.
 """
 from dataclasses import asdict
@@ -151,13 +150,27 @@ def kpi(label, value, sub="", icon="▥"):
         <div class="boj-kpi-value">{html.escape(str(value))}</div><div class="boj-kpi-foot">{html.escape(sub)}</div></div>''', unsafe_allow_html=True)
 
 
+# Readable hover boxes: opaque white, navy border, larger dark text.
+HOVERLABEL=dict(bgcolor="#ffffff",bordercolor="#103866",
+                font=dict(family="Segoe UI, Arial",size=14,color="#102a4c"),
+                align="left",namelength=-1)
+
+# Interactive toolbar for the two main diagrams: zoom, pan, reset, save image.
+ZOOM_CONFIG={"displayModeBar":True,"displaylogo":False,"scrollZoom":True,
+             "doubleClick":"reset",
+             "modeBarButtonsToRemove":["select2d","lasso2d","autoScale2d"],
+             "toImageButtonOptions":{"format":"png","scale":2}}
+ZOOM_HINT="Drag to zoom · scroll wheel to zoom · shift-drag to pan · double-click to reset"
+
+
 def fig_style(fig, height=340, mini=False):
     fig.update_layout(
         height=height, template="plotly_white", paper_bgcolor="#ffffff", plot_bgcolor="#ffffff",
         margin=dict(l=48 if not mini else 27,r=14,t=28 if not mini else 15,b=46 if not mini else 24),
         font=dict(family="Segoe UI, Arial",size=11 if not mini else 9,color="#465773"),
         showlegend=not mini, legend=dict(orientation="h",x=0.0,y=-.27,font=dict(size=10)),
-        hovermode="x unified",
+        hovermode="x unified",hoverlabel=HOVERLABEL,
+        dragmode="zoom" if not mini else False,
     )
     fig.update_xaxes(showline=True,linecolor="#bfcada",gridcolor=GRID,zeroline=False,ticks="outside",tickcolor="#dce5f1")
     fig.update_yaxes(showline=True,linecolor="#bfcada",gridcolor=GRID,zeroline=False,ticks="outside",tickcolor="#dce5f1")
@@ -181,7 +194,7 @@ def equilibrium_markers(fig, base, scen, price=False):
         yval=(eq.p*100 if price else eq.i*100)
         fig.add_trace(go.Scatter(x=[eq.y],y=[yval],mode="markers+text",name=name,
             marker=dict(color=color,size=11,line=dict(color="white",width=1.5)),text=[name],
-            textposition="top right",showlegend=False,hovertemplate=f"{name}: Y=%{{x:.4f}}, value=%{{y:.3f}}<extra></extra>"))
+            textposition="top right",showlegend=False,hovertemplate=f"<b>{name} equilibrium</b><br>Y = %{{x:.4f}}<br>{'Price level' if price else 'Interest rate'} = %{{y:.3f}}{'' if price else '%'}<extra></extra>"))
         fig.add_shape(type="line",x0=eq.y,x1=eq.y,y0=0 if not price else min(base.p,scen.p)*100-6,y1=yval,
             line=dict(color=color,width=1,dash="dot",))
     return fig
@@ -198,8 +211,8 @@ def draw_is_lm(base,scen,p0,p1,mini=False):
         fig.add_trace(go.Scatter(x=xs,y=iv,name="IS · "+label,mode="lines",line=dict(color=BLUE,width=2.8,dash=dash),opacity=opacity))
         fig.add_trace(go.Scatter(x=xs,y=lv,name="LM · "+label,mode="lines",line=dict(color=INK,width=2.8,dash=dash),opacity=opacity))
     equilibrium_markers(fig,base,scen)
-    fig.update_xaxes(title=None if mini else "Current output Y (model units)")
-    fig.update_yaxes(title=None if mini else "Nominal interest rate i (%)")
+    fig.update_xaxes(title=None if mini else "Current output Y (model units)",hoverformat=".4f")
+    fig.update_yaxes(title=None if mini else "Nominal interest rate i (%)",hoverformat=".3f")
     # Prevent extreme curve tails from flattening the interesting range near equilibrium.
     rates=[base.i*100,scen.i*100]; pad=max(1.8,abs(rates[1]-rates[0])*2.8)
     fig.update_yaxes(range=[min(rates)-pad,max(rates)+pad])
@@ -223,7 +236,8 @@ def draw_pc(base,scen,p0,p1,mini=False):
     equilibrium_markers(fig,base,scen,price=True)
     levels=[base.p*100,scen.p*100];pad=max(5,abs(levels[1]-levels[0])*2.8)
     fig.update_yaxes(range=[min(levels)-pad,max(levels)+pad],title=None if mini else "Price level (baseline index = 100)")
-    fig.update_xaxes(title=None if mini else "Current output Y (model units)")
+    fig.update_xaxes(title=None if mini else "Current output Y (model units)",hoverformat=".4f")
+    fig.update_yaxes(hoverformat=".2f")
     return fig_style(fig,220 if mini else 360,mini=mini)
 
 
@@ -242,18 +256,20 @@ def irf_chart(df,var,mini=False):
 
 def placeholder_irf():
     st.markdown('''<div class="boj-placeholder"><b>Awaiting empirical VAR results</b><br>
-        This panel is ready for Member 5’s estimated impulse responses. Once the IRF CSV is supplied, the response curves and confidence intervals will appear here. No artificial estimates are displayed.</div>''',unsafe_allow_html=True)
+        This panel is ready for estimated impulse responses. Once the IRF CSV is supplied, the response curves and confidence intervals will appear here. No artificial estimates are displayed.</div>''',unsafe_allow_html=True)
 
 
 baseline=get_baseline()
 if "shocks" not in st.session_state:
-    st.session_state.shocks={"a1":0.,"a2":0.,"money":0.,"g":0.,"pi_e":0.,"beta":0.}
+    st.session_state.shocks={"a1":0.,"a2":0.,"money":0.,"g":0.,"pi_e":0.,"beta":baseline.beta}
 
 
 def reset_shocks():
     for key in st.session_state.shocks:
-        st.session_state.shocks[key]=0.0
-        st.session_state["shock_"+key]=0.0
+        # beta is a level (baseline 0.9975); every other shock is a change from zero.
+        reset_value=baseline.beta if key=="beta" else 0.0
+        st.session_state.shocks[key]=reset_value
+        st.session_state["shock_"+key]=reset_value
 
 
 def reset_var():
@@ -347,11 +363,12 @@ elif page.startswith("Main"):
             ("money","Money supply · Mˢ (%)",-20.,20.,1.),
             ("g","Government spending · G (%)",-20.,20.,1.),
             ("pi_e","Expected inflation · πᵉ (pp)",-3.,3.,.25),
-            ("beta","Discount factor · β (%)",-10.,.2,.1),
+            ("beta","Discount factor · β (level)",0.90,1.00,.0005),
         ]
         for key,label,low,high,step in shock_defs:
+            extra={"format":"%.4f"} if key=="beta" else {}
             st.session_state.shocks[key]=st.slider(label,min_value=low,max_value=high,
-                value=float(max(low,min(high,st.session_state.shocks[key]))),step=step,key="shock_"+key)
+                value=float(max(low,min(high,st.session_state.shocks[key]))),step=step,key="shock_"+key,**extra)
         st.button("↺  Reset to Baseline",on_click=reset_shocks,use_container_width=True)
         with st.expander("Baseline parameters"):
             st.dataframe(pd.DataFrame([{"Parameter":key,"Value":round(value,6)} for key,value in asdict(baseline).items()]),
@@ -378,11 +395,13 @@ elif page.startswith("Main"):
     with left:
         with st.container(border=True):
             card_heading("IS–LM Diagram","Equilibrium in the goods and money markets",pill="IS–LM")
-            st.plotly_chart(draw_is_lm(eq0,eq1,baseline,par1),use_container_width=True,config={"displayModeBar":False})
+            st.plotly_chart(draw_is_lm(eq0,eq1,baseline,par1),use_container_width=True,config=ZOOM_CONFIG)
+            st.caption(ZOOM_HINT)
     with right:
         with st.container(border=True):
             card_heading("Phillips Curve · Price Level","Price adjustment and current economic activity",pill="PRICE LEVEL")
-            st.plotly_chart(draw_pc(eq0,eq1,baseline,par1),use_container_width=True,config={"displayModeBar":False})
+            st.plotly_chart(draw_pc(eq0,eq1,baseline,par1),use_container_width=True,config=ZOOM_CONFIG)
+            st.caption(ZOOM_HINT)
     st.markdown('<div class="boj-section">▥ &nbsp; Scenario Results</div>',unsafe_allow_html=True)
     a,b,c=st.columns(3,gap="medium")
     with a:kpi("Consumption (c₁)",f"{eq1.c1:.3f}",f"Baseline {eq0.c1:.3f} · Δ {eq1.c1-eq0.c1:+.3f}","◫")
@@ -400,7 +419,7 @@ elif page.startswith("Main"):
         st.latex(r"\frac{M^S}{P}=\frac{\lambda Y_1}{1+i},\quad r=i-\pi^e")
         st.latex(r"P=\frac{\mu P^S}{1-(1-\mu)\frac{\eta}{\eta-1}\frac{\chi c_1}{A_1-Y_1}}")
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
-    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. Current values are a temporary internally consistent demonstration, not calibrated Japanese estimates.</div>''',unsafe_allow_html=True)
+    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The baseline is calibrated to 2026 Q1 Japanese data; β, η, μ and available hours are model assumptions. This is a teaching model, not a fully estimated DSGE.</div>''',unsafe_allow_html=True)
 
 else:
     page_title("Policy Response & Dynamic Simulation",
@@ -414,14 +433,19 @@ else:
         st.info("The original project must provide data/irf_results.csv with GDP, inflation, and policy-rate responses.")
         st.stop()
 
-    active_shocks = {k:float(v) for k,v in st.session_state.shocks.items() if abs(float(v))>1e-9}
+    # beta is "active" when it differs from the baseline level; the rest when nonzero.
+    active_shocks = {k:float(v) for k,v in st.session_state.shocks.items()
+                     if abs(float(v)-(baseline.beta if k=="beta" else 0.0))>1e-9}
     st.markdown('<div class="boj-section">1 &nbsp; Initial Economic Shock</div>',unsafe_allow_html=True)
     with st.container(border=True):
         if active_shocks:
             readable={"a1":"Current productivity (A₁)","a2":"Future productivity (A₂)",
                       "money":"Money supply (Mˢ)","g":"Government spending (G)",
                       "pi_e":"Expected inflation (πᵉ)","beta":"Discount factor (β)"}
-            st.markdown(" &nbsp; · &nbsp; ".join(f"**{readable[k]}: {v:+g}{' pp' if k=='pi_e' else '%'}**" for k,v in active_shocks.items()))
+            def shock_text(k,v):
+                if k=="beta": return f"**{readable[k]}: {v:.4f}** (baseline {baseline.beta:.4f})"
+                return f"**{readable[k]}: {v:+g}{' pp' if k=='pi_e' else '%'}**"
+            st.markdown(" &nbsp; · &nbsp; ".join(shock_text(k,v) for k,v in active_shocks.items()))
         else:
             st.info("No external shock is selected. Visit Main Model — IS–LM to move one or more shock sliders, then return here.")
         if st.button("Open Economic Shock Controls  →",key="policy_to_model"):
@@ -492,7 +516,8 @@ else:
                         paper_bgcolor="white",plot_bgcolor="white",font=dict(color="#334155"),
                         legend=dict(orientation="h",y=-.27,x=0,font=dict(size=10)),
                         xaxis=dict(title="Quarters after shock",dtick=2,showgrid=False),
-                        yaxis=dict(title=UNITS[key],gridcolor="#edf2f7"),hovermode="x unified")
+                        yaxis=dict(title=UNITS[key],gridcolor="#edf2f7",hoverformat=".3f"),
+                        hovermode="x unified",hoverlabel=HOVERLABEL)
                     st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key=f"policy_chart_{key}")
 
     st.markdown('<div class="boj-section">4 &nbsp; Policy Comparison</div>',unsafe_allow_html=True)
@@ -532,4 +557,4 @@ else:
         "Annual inflation deviations used by the feedback rule are inferred from the modeled price path "
         "relative to an assumed 2% baseline CPI inflation. No implementation-delay control is used; "
         "the response starts in the impact quarter. Maximum horizon follows the 12-quarter supplied IRFs. "
-        "The baseline is a demo calibration, not a validated Japan baseline.")
+        "The baseline is calibrated to 2026 Q1 Japanese data; β, η, μ and available hours are assumptions.")
