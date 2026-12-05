@@ -1,7 +1,7 @@
 """VAR result loader: one row per shock × horizon × response variable.
 
 Accepts a tidy CSV with columns shock,horizon,variable,response,lower,upper.
-Units, transformation and shock identification must come from Member 5.
+Units, transformation and shock identification come from the VAR specification (analysis/var_analysis.py).
 """
 import pandas as pd
 
