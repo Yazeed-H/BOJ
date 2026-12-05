@@ -1,7 +1,6 @@
-"""BOJ Macroeconomic Policy Simulator — V7 visual redesign.
+"""BOJ Macroeconomic Policy Simulator.
 
-Layout: Home / Structural IS-LM / Empirical VAR, inspired by the team's
-approved mockups. Economics, baseline configuration and IRF loading are kept
+Layout: Home / Structural IS-LM / Policy Response & Dynamic Simulation. Economics, baseline configuration and IRF loading are kept
 in separate modules so data calibration requires no interface rewrite.
 """
 from dataclasses import asdict
@@ -242,18 +241,20 @@ def irf_chart(df,var,mini=False):
 
 def placeholder_irf():
     st.markdown('''<div class="boj-placeholder"><b>Awaiting empirical VAR results</b><br>
-        This panel is ready for Member 5’s estimated impulse responses. Once the IRF CSV is supplied, the response curves and confidence intervals will appear here. No artificial estimates are displayed.</div>''',unsafe_allow_html=True)
+        This panel is ready for estimated impulse responses. Once the IRF CSV is supplied, the response curves and confidence intervals will appear here. No artificial estimates are displayed.</div>''',unsafe_allow_html=True)
 
 
 baseline=get_baseline()
 if "shocks" not in st.session_state:
-    st.session_state.shocks={"a1":0.,"a2":0.,"money":0.,"g":0.,"pi_e":0.,"beta":0.}
+    st.session_state.shocks={"a1":0.,"a2":0.,"money":0.,"g":0.,"pi_e":0.,"beta":baseline.beta}
 
 
 def reset_shocks():
     for key in st.session_state.shocks:
-        st.session_state.shocks[key]=0.0
-        st.session_state["shock_"+key]=0.0
+        # beta is a level (baseline 0.9975); every other shock is a change from zero.
+        reset_value=baseline.beta if key=="beta" else 0.0
+        st.session_state.shocks[key]=reset_value
+        st.session_state["shock_"+key]=reset_value
 
 
 def reset_var():
@@ -347,11 +348,12 @@ elif page.startswith("Main"):
             ("money","Money supply · Mˢ (%)",-20.,20.,1.),
             ("g","Government spending · G (%)",-20.,20.,1.),
             ("pi_e","Expected inflation · πᵉ (pp)",-3.,3.,.25),
-            ("beta","Discount factor · β (%)",-10.,.2,.1),
+            ("beta","Discount factor · β (level)",0.90,1.00,.0005),
         ]
         for key,label,low,high,step in shock_defs:
+            extra={"format":"%.4f"} if key=="beta" else {}
             st.session_state.shocks[key]=st.slider(label,min_value=low,max_value=high,
-                value=float(max(low,min(high,st.session_state.shocks[key]))),step=step,key="shock_"+key)
+                value=float(max(low,min(high,st.session_state.shocks[key]))),step=step,key="shock_"+key,**extra)
         st.button("↺  Reset to Baseline",on_click=reset_shocks,use_container_width=True)
         with st.expander("Baseline parameters"):
             st.dataframe(pd.DataFrame([{"Parameter":key,"Value":round(value,6)} for key,value in asdict(baseline).items()]),
@@ -400,7 +402,7 @@ elif page.startswith("Main"):
         st.latex(r"\frac{M^S}{P}=\frac{\lambda Y_1}{1+i},\quad r=i-\pi^e")
         st.latex(r"P=\frac{\mu P^S}{1-(1-\mu)\frac{\eta}{\eta-1}\frac{\chi c_1}{A_1-Y_1}}")
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
-    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. Current values are a temporary internally consistent demonstration, not calibrated Japanese estimates.</div>''',unsafe_allow_html=True)
+    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The baseline is calibrated to 2026 Q1 Japanese data; β, η, μ and available hours are model assumptions. This is a teaching model, not a fully estimated DSGE.</div>''',unsafe_allow_html=True)
 
 else:
     page_title("Policy Response & Dynamic Simulation",
@@ -414,14 +416,19 @@ else:
         st.info("The original project must provide data/irf_results.csv with GDP, inflation, and policy-rate responses.")
         st.stop()
 
-    active_shocks = {k:float(v) for k,v in st.session_state.shocks.items() if abs(float(v))>1e-9}
+    # beta is "active" when it differs from the baseline level; the rest when nonzero.
+    active_shocks = {k:float(v) for k,v in st.session_state.shocks.items()
+                     if abs(float(v)-(baseline.beta if k=="beta" else 0.0))>1e-9}
     st.markdown('<div class="boj-section">1 &nbsp; Initial Economic Shock</div>',unsafe_allow_html=True)
     with st.container(border=True):
         if active_shocks:
             readable={"a1":"Current productivity (A₁)","a2":"Future productivity (A₂)",
                       "money":"Money supply (Mˢ)","g":"Government spending (G)",
                       "pi_e":"Expected inflation (πᵉ)","beta":"Discount factor (β)"}
-            st.markdown(" &nbsp; · &nbsp; ".join(f"**{readable[k]}: {v:+g}{' pp' if k=='pi_e' else '%'}**" for k,v in active_shocks.items()))
+            def shock_text(k,v):
+                if k=="beta": return f"**{readable[k]}: {v:.4f}** (baseline {baseline.beta:.4f})"
+                return f"**{readable[k]}: {v:+g}{' pp' if k=='pi_e' else '%'}**"
+            st.markdown(" &nbsp; · &nbsp; ".join(shock_text(k,v) for k,v in active_shocks.items()))
         else:
             st.info("No external shock is selected. Visit Main Model — IS–LM to move one or more shock sliders, then return here.")
         if st.button("Open Economic Shock Controls  →",key="policy_to_model"):
@@ -532,4 +539,4 @@ else:
         "Annual inflation deviations used by the feedback rule are inferred from the modeled price path "
         "relative to an assumed 2% baseline CPI inflation. No implementation-delay control is used; "
         "the response starts in the impact quarter. Maximum horizon follows the 12-quarter supplied IRFs. "
-        "The baseline is a demo calibration, not a validated Japan baseline.")
+        "The baseline is calibrated to 2026 Q1 Japanese data; β, η, μ and available hours are assumptions.")
