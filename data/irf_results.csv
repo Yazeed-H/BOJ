@@ -1,0 +1,40 @@
+shock,horizon,variable,response,lower,upper
+Overnight rate +5bp,0,Real GDP level (cumulative % deviation),0.0,0.0,0.0
+Overnight rate +5bp,1,Real GDP level (cumulative % deviation),0.239745,0.031901,0.436878
+Overnight rate +5bp,2,Real GDP level (cumulative % deviation),0.341753,0.072794,0.593724
+Overnight rate +5bp,3,Real GDP level (cumulative % deviation),0.200386,-0.120389,0.462563
+Overnight rate +5bp,4,Real GDP level (cumulative % deviation),-0.00632,-0.341935,0.246137
+Overnight rate +5bp,5,Real GDP level (cumulative % deviation),-0.17575,-0.506136,0.061346
+Overnight rate +5bp,6,Real GDP level (cumulative % deviation),-0.281277,-0.629842,-0.045534
+Overnight rate +5bp,7,Real GDP level (cumulative % deviation),-0.373125,-0.735719,-0.117505
+Overnight rate +5bp,8,Real GDP level (cumulative % deviation),-0.475958,-0.86001,-0.189507
+Overnight rate +5bp,9,Real GDP level (cumulative % deviation),-0.584605,-0.974752,-0.259288
+Overnight rate +5bp,10,Real GDP level (cumulative % deviation),-0.686696,-1.102745,-0.322479
+Overnight rate +5bp,11,Real GDP level (cumulative % deviation),-0.77821,-1.210962,-0.359767
+Overnight rate +5bp,12,Real GDP level (cumulative % deviation),-0.861488,-1.310603,-0.383463
+Overnight rate +5bp,0,"Inflation, QoQ (pp)",0.0,0.0,0.0
+Overnight rate +5bp,1,"Inflation, QoQ (pp)",0.037153,-0.055912,0.120316
+Overnight rate +5bp,2,"Inflation, QoQ (pp)",0.012161,-0.072,0.086584
+Overnight rate +5bp,3,"Inflation, QoQ (pp)",0.014896,-0.046131,0.068011
+Overnight rate +5bp,4,"Inflation, QoQ (pp)",-0.010023,-0.072192,0.036358
+Overnight rate +5bp,5,"Inflation, QoQ (pp)",-0.036739,-0.095242,-0.000219
+Overnight rate +5bp,6,"Inflation, QoQ (pp)",-0.038976,-0.098166,-0.006964
+Overnight rate +5bp,7,"Inflation, QoQ (pp)",-0.039184,-0.097809,-0.004883
+Overnight rate +5bp,8,"Inflation, QoQ (pp)",-0.04064,-0.095919,-0.004895
+Overnight rate +5bp,9,"Inflation, QoQ (pp)",-0.042769,-0.094831,-0.006647
+Overnight rate +5bp,10,"Inflation, QoQ (pp)",-0.044416,-0.09329,-0.008048
+Overnight rate +5bp,11,"Inflation, QoQ (pp)",-0.044379,-0.090538,-0.007422
+Overnight rate +5bp,12,"Inflation, QoQ (pp)",-0.043106,-0.08591,-0.005635
+Overnight rate +5bp,0,Overnight rate (pp),0.05,0.05,0.05
+Overnight rate +5bp,1,Overnight rate (pp),0.06945,0.058003,0.079965
+Overnight rate +5bp,2,Overnight rate (pp),0.073685,0.053698,0.090426
+Overnight rate +5bp,3,Overnight rate (pp),0.07233,0.046575,0.093736
+Overnight rate +5bp,4,Overnight rate (pp),0.069499,0.03927,0.093138
+Overnight rate +5bp,5,Overnight rate (pp),0.065925,0.030326,0.091234
+Overnight rate +5bp,6,Overnight rate (pp),0.062574,0.022298,0.087716
+Overnight rate +5bp,7,Overnight rate (pp),0.059458,0.015055,0.084678
+Overnight rate +5bp,8,Overnight rate (pp),0.056092,0.008698,0.080536
+Overnight rate +5bp,9,Overnight rate (pp),0.052541,0.003003,0.076611
+Overnight rate +5bp,10,Overnight rate (pp),0.048981,-0.001764,0.072383
+Overnight rate +5bp,11,Overnight rate (pp),0.045533,-0.004698,0.069547
+Overnight rate +5bp,12,Overnight rate (pp),0.042235,-0.006274,0.066574
