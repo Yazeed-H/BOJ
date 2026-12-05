@@ -539,15 +539,3 @@ else:
         export[f"{key}_with_policy"] = df1[key]
     st.download_button("Download scenario comparison (CSV)",export.to_csv(index=False).encode("utf-8"),
                        file_name="boj_policy_scenario_comparison.csv",mime="text/csv")
-
-    st.warning("**Interpretation:** Japan's GDP growth, CPI inflation, real investment growth and policy rate "
-        "are propagated by an estimated four-variable VAR. IS–LM equilibrium changes are mapped "
-        "to the VAR impact state as a hybrid-model assumption, not identified structural shocks. "
-        "Labor is derived from Y/A₁ under the selected productivity assumption. "
-        "The policy rate innovation uses a Cholesky ordering (Y, inflation, K, i). "
-        "Inflation targeting is an assumed feedback rule (at most 25bp cumulative absolute actions); "
-        "fiscal intervention is a comparative-static change in G mapped into a VAR initial state, "
-        "NOT an empirically identified fiscal-policy IRF. This simulator does not establish causal policy effects.")
-    st.caption("Y, P and K display cumulative quarterly growth/inflation deviations; i is in percentage points. "
-        "The inflation target refers to annual CPI, while the VAR inflation variable is quarterly. "
-        "No arbitrary 0.80 decay parameter is used. The baseline IS–LM calibration is still a demonstration.")
