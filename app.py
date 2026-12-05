@@ -399,7 +399,7 @@ elif page.startswith("Main"):
         st.latex(r"\frac{M^S}{P}=\frac{\lambda Y_1}{1+i},\quad r=i-\pi^e")
         st.latex(r"P=\frac{\mu P^S}{1-(1-\mu)\frac{\eta}{\eta-1}\frac{\chi c_1}{A_1-Y_1}}")
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
-    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. Current values are a temporary internally consistent demonstration, not calibrated Japanese estimates.</div>''',unsafe_allow_html=True)
+    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The 2026 Q1 baseline matches the selected Japan targets by construction. Shock responses are structural simulations.</div>''',unsafe_allow_html=True)
 
 else:
     with st.sidebar:
@@ -471,4 +471,3 @@ else:
                 st.caption("Response units and identification depend on Member 5’s specification.")
         st.download_button("Download selected IRFs",sub.to_csv(index=False).encode("utf-8"),file_name="selected_boj_irfs.csv",mime="text/csv")
     st.markdown('<div class="boj-note">IRFs trace the response to an identified initial shock conditional on no further unexpected shocks; they are not automatically the transition path to the structural IS–LM equilibrium.</div>',unsafe_allow_html=True)
-
