@@ -49,3 +49,48 @@ The IS–LM plot holds each respective scenario's equilibrium price fixed when d
 
 ## V7.1 theme compatibility
 V7.1 adds built-in navy/blue CSS fallbacks to `app.py` so that theme color is stable even if the `.streamlit/` hidden folder is not uploaded. The `.streamlit/config.toml` file remains recommended.
+
+## Policy Response & Dynamic Simulation (integrated scenario page)
+
+Use the **Main Model — IS–LM** sidebar to set the six structural economic
+shocks. Navigate to **Policy Response & Dynamic Simulation** to compare five
+variables, **Output (Y), Price Level (P), Labor (L), Investment (K), and
+Nominal Interest Rate (i)**, over the available quarterly horizon (currently
+12 quarters). Select no additional policy, a monetary policy aimed at an
+annual CPI inflation target (default 2%), or a discretionary government
+spending change. There is no implementation-delay input or manual interest
+rate adjustment input. Download each two-scenario comparison as CSV.
+
+### Important empirical limitation
+
+This repo contains only the **three-variable reduced-form/Cholesky monetary
+policy IRF CSV**, not the source estimation workbook, estimated VAR coefficient
+matrices or a fiscal-shock identification. The five-variable output is therefore
+**an illustrative hybrid simulation, not five estimated VAR impulse responses**:
+
+- Baseline without additional intervention: repeatedly solve structural
+  comparative-static equilibria after assuming the economic shock decays by
+  a factor of **0.80 per quarter**. This persistence is a scenario assumption,
+  **not empirically estimated**.
+- Monetary response: infer price-level responses by cumulating the supplied
+  quarterly-inflation IRFs and add the supplied GDP-level and policy-rate IRFs.
+  A **hypothetical** annual inflation-feedback rule generates policy innovations
+  using Gradual / Standard / Strong coefficients of **10 / 25 / 40 bp per 1pp
+  annual inflation gap**, with an absolute **25bp total-policy-innovation cap**
+  to avoid extreme extrapolation. The starting baseline assumes 2% annual CPI
+  inflation. These are **not** calibrated BOJ reaction-function parameters.
+- Labor is computed from the structural Y/A1 production identity and Investment
+  (K) from the investment condition conditional on the chosen interest path.
+  These are **derived**, not empirically estimated labor and investment IRFs.
+- Fiscal response: re-solve the static structural model with a persistent
+  government-spending change. **Not** a fiscal VAR impulse response.
+- The calibrated baseline itself is still a **demo**, not observed Japan.
+
+Do not describe these plots as estimated causal effects, or as VAR estimates
+under a literal no-policy-response restriction. No additional policy innovations
+is different from holding the interest rate constant.
+
+Run `python test_model.py` and `python test_policy_simulation.py` before deploy.
+For a fully estimated integrated empirical scenario, provide the original
+`BOJ_Master_Dataset.xlsx`, export VAR coefficient matrices and identify fiscal
+shocks using additional fiscal-spending data/assumptions.

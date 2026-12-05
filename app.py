@@ -19,6 +19,7 @@ from model import (
     baseline_checks,
 )
 from var_io import load_irf
+from policy_simulation import simulate, load_monetary_irfs, VARIABLES, LABELS, UNITS, DECAY
 
 st.set_page_config(
     page_title="BOJ | Macroeconomic Policy Simulator",
@@ -265,7 +266,7 @@ if "_pending_nav" in st.session_state:
 
 with st.sidebar:
     st.markdown('<div class="boj-side-title">▧ &nbsp; Navigation</div>',unsafe_allow_html=True)
-    page=st.radio("Navigation",["Home (Overview)","Main Model — IS–LM","VAR — Impulse Response Analysis"],label_visibility="collapsed",key="page_nav")
+    page=st.radio("Navigation",["Home (Overview)","Main Model — IS–LM","Policy Response & Dynamic Simulation"],label_visibility="collapsed",key="page_nav")
     st.markdown('<div class="boj-hairline"></div>',unsafe_allow_html=True)
 
 with st.container():
@@ -285,7 +286,7 @@ except (ValueError,OverflowError,ZeroDivisionError) as exc:
 
 if page.startswith("Home"):
     page_title("Project Overview","Theoretical simulation and empirical evidence for Japan","⌂")
-    t1,t2,t3=st.tabs(["Overview","Main Model — IS–LM","VAR — Impulse Response Analysis"])
+    t1,t2,t3=st.tabs(["Overview","Main Model — IS–LM","Policy Response & Dynamic Simulation"])
     with t1:
         left,right=st.columns(2,gap="medium")
         with left:
@@ -304,7 +305,7 @@ if page.startswith("Home"):
                     st.rerun()
         with right:
             with st.container(border=True):
-                card_heading("VAR — Impulse Response Analysis","Empirical dynamic responses of Japanese macroeconomic variables")
+                card_heading("Policy Response & Dynamic Simulation","Empirical dynamic responses of Japanese macroeconomic variables")
                 path=Path(__file__).parent/"data"/"irf_results.csv"
                 if path.exists():
                     try:
@@ -318,9 +319,9 @@ if page.startswith("Home"):
                         placeholder_irf()
                 else:
                     placeholder_irf()
-                st.markdown('<div class="boj-feature-list">✓&nbsp; Plot estimated VAR impulse responses<br>✓&nbsp; Display confidence intervals and persistence</div>',unsafe_allow_html=True)
-                if st.button("Open VAR Analysis  →",use_container_width=True,key="home_var"):
-                    st.session_state["_pending_nav"]="VAR — Impulse Response Analysis"
+                st.markdown('<div class="boj-feature-list">✓&nbsp; Compare monetary/fiscal scenarios<br>✓&nbsp; Inspect five dynamic economic outcomes</div>',unsafe_allow_html=True)
+                if st.button("Open Policy Simulator  →",use_container_width=True,key="home_var"):
+                    st.session_state["_pending_nav"]="Policy Response & Dynamic Simulation"
                     st.rerun()
         st.markdown('<div class="boj-section">▥ &nbsp; Key Variables (Baseline Summary)</div>',unsafe_allow_html=True)
         a,b,c=st.columns(3,gap="medium")
@@ -333,9 +334,9 @@ if page.startswith("Home"):
         if st.button("Go to IS–LM Simulator",key="tab_model"):
             st.session_state["_pending_nav"]="Main Model — IS–LM";st.rerun()
     with t3:
-        st.markdown('<div class="boj-summary-line">Load estimated impulse responses and explore the empirical VAR results.</div>',unsafe_allow_html=True)
-        if st.button("Go to VAR Analysis",key="tab_var"):
-            st.session_state["_pending_nav"]="VAR — Impulse Response Analysis";st.rerun()
+        st.markdown('<div class="boj-summary-line">Compare dynamic shock responses with and without monetary or fiscal intervention.</div>',unsafe_allow_html=True)
+        if st.button("Go to Policy Simulator",key="tab_var"):
+            st.session_state["_pending_nav"]="Policy Response & Dynamic Simulation";st.rerun()
 
 elif page.startswith("Main"):
     with st.sidebar:
@@ -399,75 +400,136 @@ elif page.startswith("Main"):
         st.latex(r"\frac{M^S}{P}=\frac{\lambda Y_1}{1+i},\quad r=i-\pi^e")
         st.latex(r"P=\frac{\mu P^S}{1-(1-\mu)\frac{\eta}{\eta-1}\frac{\chi c_1}{A_1-Y_1}}")
         st.caption("Maximum baseline equation residual: " + f"{max(abs(v) for v in baseline_checks(baseline,eq0).values()):.2e}")
-    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. The 2026 Q1 baseline matches the selected Japan targets by construction. Shock responses are structural simulations.</div>''',unsafe_allow_html=True)
+    st.markdown('''<div class="boj-note">Charting convention: LM holds each scenario’s equilibrium price fixed; PC holds the corresponding scenario’s investment/interest conditions fixed. Model equilibria are solved jointly. Current values are a temporary internally consistent demonstration, not calibrated Japanese estimates.</div>''',unsafe_allow_html=True)
 
 else:
-    with st.sidebar:
-        st.markdown('<div class="boj-side-title">☷ &nbsp; VAR Controls</div>',unsafe_allow_html=True)
-        uploaded=st.file_uploader("Upload Member 5 IRFs (CSV)",type=["csv"])
-    path=Path(__file__).parent/"data"/"irf_results.csv"
-    source=uploaded if uploaded is not None else (path if path.exists() else None)
-    page_title("VAR — Impulse Response Analysis","Empirical dynamic responses of Japanese macroeconomic variables","▥")
-    if source is None:
-        a,b,c,d=st.columns(4,gap="small")
-        with a:kpi("Shock selected","—","Awaiting VAR data","◎")
-        with b:kpi("Horizon","—","Member 5 will specify","▦")
-        with c:kpi("Peak output response","—","Pending estimation","↗")
-        with d:kpi("Peak inflation response","—","Pending estimation","▥")
-        left,right=st.columns([1.65,1],gap="medium")
-        with left:
-            with st.container(border=True):
-                card_heading("Impulse Response Functions (VAR)","Estimated responses and confidence bands",pill="IRF RESULTS")
-                placeholder_irf()
-        with right:
-            with st.container(border=True):
-                card_heading("Analysis Summary","Populated after importing Member 5’s results")
-                st.markdown('<div class="boj-summary-line">The summary will report shock definitions, response magnitudes and peak timing.</div>',unsafe_allow_html=True)
-        with st.expander("IRF data format"):
-            st.code("shock,horizon,variable,response,lower,upper\nMonetary tightening,0,Output,0,0,0",language="text")
-            st.caption("The line above only demonstrates CSV column structure and is not Japanese data. Include one row per shock, horizon and variable.")
-    else:
-        try:
-            df=load_irf(source)
-        except (ValueError,KeyError,TypeError) as exc:
-            st.error(f"Unable to read VAR results: {exc}");st.stop()
-        with st.sidebar:
-            shocks=sorted(df.shock.unique())
-            selected=st.selectbox("Shock type",shocks,key="v7_selected_shock")
-            max_h=int(df[df.shock==selected].horizon.max())
-            horizon=st.slider("Horizon (periods)",min_value=0,max_value=max(1,max_h),value=max_h,key="v7_horizon")
-            st.button("↺ Reset VAR controls",on_click=reset_var,use_container_width=True)
-            st.caption("Member 5 must document identification, frequency, units and confidence method.")
-        sub=df[(df.shock==selected)&(df.horizon<=horizon)]
-        variables=list(sub.variable.unique())
-        def peak(df):
-            if df.empty:return "—",""
-            index=df.response.abs().idxmax()
-            return f"{df.loc[index,'response']:+.3f}",f"At period {int(df.loc[index,'horizon'])}"
-        outname=next((x for x in variables if 'output' in x.lower() or 'gdp' in x.lower()),None)
-        iname=next((x for x in variables if 'infl' in x.lower() or 'price' in x.lower()),None)
-        ov,ot=peak(sub[sub.variable==outname]) if outname else ("—","")
-        iv,it=peak(sub[sub.variable==iname]) if iname else ("—","")
-        a,b,c,d=st.columns(4,gap="small")
-        with a:kpi("Shock selected",selected,"Estimated VAR shock","◎")
-        with b:kpi("Horizon",str(horizon),"Periods","▦")
-        with c:kpi("Peak output response",ov,ot,"↗")
-        with d:kpi("Peak price / inflation response",iv,it,"▥")
-        left,right=st.columns([1.65,1],gap="medium")
-        with left:
-            with st.container(border=True):
-                card_heading("Impulse Response Functions (VAR)","Estimated responses with supplied confidence intervals",pill="IRF RESULTS")
-                for var in variables:
-                    st.markdown(f'<div style="font-weight:700;color:#21374f;font-size:13px;margin:5px 0">{html.escape(var)}</div>',unsafe_allow_html=True)
-                    st.plotly_chart(irf_chart(sub[sub.variable==var],var),use_container_width=True,config={"displayModeBar":False})
-        with right:
-            with st.container(border=True):
-                card_heading("Analysis Summary","Calculated from uploaded empirical responses")
-                st.markdown(f'<div class="boj-summary-line"><b>Shock:</b> {html.escape(str(selected))}</div>',unsafe_allow_html=True)
-                st.markdown(f'<div class="boj-summary-line"><b>Response horizon:</b> {horizon} periods</div>',unsafe_allow_html=True)
-                for var in variables:
-                    val,timing=peak(sub[sub.variable==var])
-                    st.markdown(f'<div class="boj-summary-line"><b>{html.escape(var)}</b><br>{val} · {timing}</div>',unsafe_allow_html=True)
-                st.caption("Response units and identification depend on Member 5’s specification.")
-        st.download_button("Download selected IRFs",sub.to_csv(index=False).encode("utf-8"),file_name="selected_boj_irfs.csv",mime="text/csv")
-    st.markdown('<div class="boj-note">IRFs trace the response to an identified initial shock conditional on no further unexpected shocks; they are not automatically the transition path to the structural IS–LM equilibrium.</div>',unsafe_allow_html=True)
+    page_title("Policy Response & Dynamic Simulation",
+               "Compare dynamic adjustments with and without monetary or fiscal intervention", "▥")
+
+    path = Path(__file__).parent / "data" / "irf_results.csv"
+    try:
+        monetary_irfs = load_monetary_irfs(path)
+    except (ValueError, OSError, KeyError, TypeError) as exc:
+        st.error(f"Monetary IRF results are unavailable: {exc}")
+        st.info("The original project must provide data/irf_results.csv with GDP, inflation, and policy-rate responses.")
+        st.stop()
+
+    active_shocks = {k:float(v) for k,v in st.session_state.shocks.items() if abs(float(v))>1e-9}
+    st.markdown('<div class="boj-section">1 &nbsp; Initial Economic Shock</div>',unsafe_allow_html=True)
+    with st.container(border=True):
+        if active_shocks:
+            readable={"a1":"Current productivity (A₁)","a2":"Future productivity (A₂)",
+                      "money":"Money supply (Mˢ)","g":"Government spending (G)",
+                      "pi_e":"Expected inflation (πᵉ)","beta":"Discount factor (β)"}
+            st.markdown(" &nbsp; · &nbsp; ".join(f"**{readable[k]}: {v:+g}{' pp' if k=='pi_e' else '%'}**" for k,v in active_shocks.items()))
+        else:
+            st.info("No external shock is selected. Visit Main Model — IS–LM to move one or more shock sliders, then return here.")
+        if st.button("Open Economic Shock Controls  →",key="policy_to_model"):
+            st.session_state["_pending_nav"]="Main Model — IS–LM"
+            st.rerun()
+
+    st.markdown('<div class="boj-section">2 &nbsp; Policy Response</div>',unsafe_allow_html=True)
+    with st.container(border=True):
+        policy = st.radio("Policy scenario",
+                          ["No additional intervention", "Monetary Policy — Inflation Targeting", "Fiscal Policy — Government Spending"],
+                          horizontal=True,key="policy_mode")
+        mode={"No additional intervention":"none",
+              "Monetary Policy — Inflation Targeting":"monetary",
+              "Fiscal Policy — Government Spending":"fiscal"}[policy]
+        inflation_target=2.0
+        strength="Standard"
+        fiscal_change=5.0
+        if mode=="monetary":
+            a,b=st.columns([1.15,1],gap="large")
+            with a:
+                inflation_target=st.slider("Annual inflation target (%)",min_value=0.0,max_value=4.0,
+                                            value=2.0,step=.25,key="policy_infl_target")
+                st.caption("Reference BOJ target: 2% year-on-year CPI inflation. This is the target, not a manually selected rate change.")
+            with b:
+                strength=st.radio("Inflation-feedback strength",["Gradual","Standard","Strong"],
+                                  horizontal=True,key="policy_strength")
+                st.caption("Illustrative feedback coefficients: 10 / 25 / 40 bp per 1 pp inflation gap, capped at 25 bp TOTAL absolute interventions over the horizon; not BOJ estimates.")
+        elif mode=="fiscal":
+            fiscal_change=st.slider("Government spending change relative to shocked baseline (%)",
+                                    min_value=-20.0,max_value=20.0,value=5.0,step=1.0,key="policy_fiscal_g")
+            st.caption("Fiscal policy is modeled as a persistent change in G, solved through the structural equations; it is NOT a fiscal VAR IRF.")
+        else:
+            st.caption("No additional discretionary policy innovation after the external shock. Endogenous interest rates may still change.")
+
+    st.markdown('<div class="boj-section">3 &nbsp; Dynamic Impact Comparison</div>',unsafe_allow_html=True)
+    horizon=st.select_slider("Forecast horizon (quarters)",options=list(range(4,monetary_irfs['horizon']+1)),
+                             value=min(12,monetary_irfs['horizon']),key="policy_horizon")
+    try:
+        result=simulate(baseline,st.session_state.shocks,monetary_irfs,horizon=horizon,
+                        policy=mode,inflation_target=inflation_target,
+                        response_strength=strength,fiscal_change=fiscal_change)
+    except (ValueError,ZeroDivisionError,OverflowError,FloatingPointError,KeyError) as exc:
+        st.error(f"Could not simulate the scenario: {exc}")
+        st.info("Try reducing the initial shock or fiscal spending change.")
+        st.stop()
+
+    df0=result['no']
+    df1=result['with']
+    c1,c2,c3=st.columns(3,gap="medium")
+    with c1:kpi("Horizon",f"{horizon} Q","Available empirical monetary IRF: 0–12 Q","▦")
+    with c2:kpi("GDP effect · no policy",f"{df0.Y.iloc[-1]:+.2f}%",f"At quarter {horizon}","↗")
+    with c3:kpi("GDP effect · with policy",f"{df1.Y.iloc[-1]:+.2f}%",f"At quarter {horizon}","▥")
+
+    for j in range(0,len(VARIABLES),2):
+        columns=st.columns(2,gap="medium")
+        for col,key in zip(columns,VARIABLES[j:j+2]):
+            with col:
+                with st.container(border=True):
+                    card_heading(LABELS[key],UNITS[key],pill=key)
+                    fig=go.Figure()
+                    fig.add_hline(y=0,line_color="#bfcbd9",line_width=1,line_dash="dot")
+                    fig.add_trace(go.Scatter(x=df0.horizon,y=df0[key],mode="lines",
+                        line=dict(color="#94a3b8",width=2.5),name="No additional intervention"))
+                    if mode!="none":
+                        fig.add_trace(go.Scatter(x=df1.horizon,y=df1[key],mode="lines",
+                            line=dict(color="#103866",width=3),name="With policy response"))
+                    fig.update_layout(height=270,margin=dict(l=14,r=12,t=10,b=30),
+                        paper_bgcolor="white",plot_bgcolor="white",font=dict(color="#334155"),
+                        legend=dict(orientation="h",y=-.27,x=0,font=dict(size=10)),
+                        xaxis=dict(title="Quarters after shock",dtick=2,showgrid=False),
+                        yaxis=dict(title=UNITS[key],gridcolor="#edf2f7"),hovermode="x unified")
+                    st.plotly_chart(fig,use_container_width=True,config={"displayModeBar":False},key=f"policy_chart_{key}")
+
+    st.markdown('<div class="boj-section">4 &nbsp; Policy Comparison</div>',unsafe_allow_html=True)
+    comparison=[]
+    for key in VARIABLES:
+        a=df0[key].to_numpy()
+        b=df1[key].to_numpy()
+        comparison.append({"Variable":LABELS[key],"Unit":UNITS[key],
+            "No policy · final Q":round(float(a[-1]),4),
+            "With policy · final Q":round(float(b[-1]),4),
+            "Policy difference":round(float(b[-1]-a[-1]),4),
+            "No policy · peak abs":round(float(a[np.argmax(np.abs(a))]),4),
+            "With policy · peak abs":round(float(b[np.argmax(np.abs(b))]),4)})
+    st.dataframe(pd.DataFrame(comparison),hide_index=True,use_container_width=True)
+    if mode=="monetary":
+        with st.expander("Endogenous monetary policy innovations (bp per quarter)"):
+            st.dataframe(pd.DataFrame({"Quarter":range(horizon+1),
+                "Monetary innovation (bp)":np.round(result['innovations_bp'],3)}),
+                hide_index=True,use_container_width=True)
+    export=pd.DataFrame({"Quarter":df0.horizon})
+    for key in VARIABLES:
+        export[f"{key}_no_policy"] = df0[key]
+        export[f"{key}_with_policy"] = df1[key]
+    st.download_button("Download scenario comparison (CSV)",export.to_csv(index=False).encode("utf-8"),
+                       file_name="boj_policy_scenario_comparison.csv",mime="text/csv")
+
+    st.warning("**Research status — hybrid illustrative scenario, NOT a fully estimated five-variable VAR.** "
+        "The uploaded dataset provides only a 3-variable 5bp monetary-policy IRF, with no fitted VAR coefficient matrices. "
+        "The initial shock is propagated through a sequence of IS–LM comparative-static solutions using an "
+        f"assumed {DECAY:.2f} quarterly shock-persistence factor (not estimated). "
+        "Monetary policy effects on Y, P and i use Stefani's empirical IRF via superposition, "
+        "with a hypothetical inflation-feedback rule. L and K are reconstructed from structural identities. "
+        "Fiscal policy effects are structural comparative statics, not estimated fiscal-policy IRFs. "
+        "This comparison is not evidence that an identified policy would causally deliver the displayed outcomes.")
+    st.caption("Quarterly VAR inflation responses are cumulated to price-level deviations. "
+        "GDP growth responses were already cumulated in the supplied CSV. "
+        "Annual inflation deviations used by the feedback rule are inferred from the modeled price path "
+        "relative to an assumed 2% baseline CPI inflation. No implementation-delay control is used; "
+        "the response starts in the impact quarter. Maximum horizon follows the 12-quarter supplied IRFs. "
+        "The baseline is a demo calibration, not a validated Japan baseline.")
