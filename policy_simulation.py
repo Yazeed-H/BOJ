@@ -8,8 +8,8 @@ coefficient matrices or the original estimation dataset. We therefore use:
   - structural accounting/optimization identities for labor and investment;
   - structural comparative statics for fiscal policy (NOT empirical fiscal IRFs).
 
-All paths are deviations from a DEMONSTRATION calibration. No fitted causal
-persistence is claimed for exogenous or fiscal shock schedules.
+All paths are deviations from the 2026 Q1 Japan baseline in config.py. No fitted
+causal persistence is claimed for exogenous or fiscal shock schedules.
 """
 from dataclasses import replace
 from pathlib import Path
@@ -62,6 +62,21 @@ def load_monetary_irfs(path):
     return outputs
 
 
+def decayed_shocks(baseline, shocks, h, decay=DECAY):
+    """Shocks remaining h quarters after impact.
+
+    Percent / pp shocks scale by decay**h. Beta is a LEVEL, so its deviation from
+    the baseline discount factor decays instead (beta -> baseline.beta, not -> 0).
+    """
+    out={}
+    for k,v in shocks.items():
+        if k=='beta':
+            out[k]=baseline.beta+(float(v)-baseline.beta)*decay**h
+        else:
+            out[k]=float(v)*decay**h
+    return out
+
+
 def structural_path(baseline, shocks, horizon, decay=DECAY):
     """Solve the structural equilibrium for an explicitly assumed fading shock.
 
@@ -71,8 +86,7 @@ def structural_path(baseline, shocks, horizon, decay=DECAY):
     eq0 = solve(baseline)
     rows=[]
     for h in range(horizon+1):
-        scaled={k:float(v)*decay**h for k,v in shocks.items()}
-        p=apply_shocks(baseline,scaled)
+        p=apply_shocks(baseline,decayed_shocks(baseline,shocks,h,decay))
         eq=solve(p,reference_y=eq0.y)
         rows.append(dict(horizon=h,Y=eq.y,P=eq.p,L=eq.labor,K=eq.k,
                          i=eq.i, a1=p.a1, a2=p.a2, pi_e=p.pi_e,
@@ -110,7 +124,7 @@ def simulate(baseline, shocks, irfs, horizon=12, policy='none',
     innovations=np.zeros(horizon+1)
     if policy=='fiscal':
         for h in range(horizon+1):
-            p=apply_shocks(baseline,{k:float(v)*decay**h for k,v in shocks.items()})
+            p=apply_shocks(baseline,decayed_shocks(baseline,shocks,h,decay))
             # Persistent discretionary change in G relative to SAME external-shock scenario.
             new=replace(p,g=p.g*(1+fiscal_change/100.0))
             eq=solve(new,reference_y=no.iloc[h].Y)
@@ -150,7 +164,7 @@ def simulate(baseline, shocks, irfs, horizon=12, policy='none',
             a1=row.a1
             # Derive L/K using structural identities, not estimated VAR equations.
             labor=y/a1
-            p_now=apply_shocks(baseline,{k:float(v)*decay**h for k,v in shocks.items()})
+            p_now=apply_shocks(baseline,decayed_shocks(baseline,shocks,h,decay))
             try:
                 k=investment(i,p_now)
             except ValueError:
