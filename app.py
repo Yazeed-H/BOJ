@@ -19,12 +19,17 @@ from model import (
     baseline_checks,
 )
 from var_io import load_irf
-from policy_simulation import simulate, load_monetary_irfs, VARIABLES, LABELS, UNITS, DECAY
+from policy_simulation import simulate, VARIABLES, LABELS, UNITS
+from fitted_var import FittedVAR
 
 st.set_page_config(
     page_title="BOJ | Macroeconomic Policy Simulator",
     page_icon="🏛️", layout="wide", initial_sidebar_state="expanded",
 )
+
+@st.cache_resource(show_spinner="Estimating quarterly Japanese VAR…")
+def fit_four_var(master_path, esri_path):
+    return FittedVAR.fit(master_path, esri_path)
 
 NAVY = "#103866"
 BLUE = "#2365bd"
@@ -306,19 +311,25 @@ if page.startswith("Home"):
         with right:
             with st.container(border=True):
                 card_heading("Policy Response & Dynamic Simulation","Empirical dynamic responses of Japanese macroeconomic variables")
-                path=Path(__file__).parent/"data"/"irf_results.csv"
-                if path.exists():
-                    try:
-                        mini_irfs=load_irf(path)
-                        ss=mini_irfs.shock.iloc[0]
-                        vars3=list(mini_irfs[mini_irfs.shock==ss].variable.unique())[:3]
-                        for var in vars3:
-                            st.markdown(f'<div style="font-size:11px;font-weight:650;color:#435873">{html.escape(var)}</div>',unsafe_allow_html=True)
-                            st.plotly_chart(irf_chart(mini_irfs[(mini_irfs.shock==ss)&(mini_irfs.variable==var)],var,mini=True),use_container_width=True,config={"displayModeBar":False})
-                    except (ValueError,KeyError,TypeError):
-                        placeholder_irf()
-                else:
-                    placeholder_irf()
+                root=Path(__file__).parent
+                try:
+                    _m=fit_four_var(str(root/'BOJ_Master_Dataset.csv'),
+                                    str(root/'data'/'esri_investment_quarterly.csv'))
+                    _rsp=_m.impulse_response(5.0,12)
+                    _cumulative=np.cumsum(_rsp[:,:3],axis=0)
+                    for _j,_name in [(0,'Output (Y)'),(1,'Price Level (P)'),(2,'Investment (K)'),(3,'Policy Rate (i)')]:
+                        _values=_cumulative[:,_j] if _j<3 else _rsp[:,3]
+                        _fig=go.Figure(go.Scatter(x=np.arange(13),y=_values,mode='lines',
+                            line=dict(color='#173B68',width=2.3)))
+                        _fig.update_layout(height=118,margin=dict(l=8,r=8,t=5,b=12),
+                            paper_bgcolor='white',plot_bgcolor='white',showlegend=False,
+                            xaxis=dict(showgrid=False,showticklabels=False),
+                            yaxis=dict(gridcolor='#edf2f7',tickfont=dict(size=8)))
+                        st.markdown(f'<div style="font-size:11px;font-weight:650;color:#435873">{_name}</div>',unsafe_allow_html=True)
+                        st.plotly_chart(_fig,use_container_width=True,config={'displayModeBar':False},key=f'home_fourvar_{_j}')
+                    st.caption('Four-variable VAR preview: identified +5bp monetary rate innovation, Cholesky ordering.')
+                except (ValueError,OSError,KeyError,TypeError,np.linalg.LinAlgError) as exc:
+                    st.info(f'VAR preview unavailable: {exc}')
                 st.markdown('<div class="boj-feature-list">✓&nbsp; Compare monetary/fiscal scenarios<br>✓&nbsp; Inspect five dynamic economic outcomes</div>',unsafe_allow_html=True)
                 if st.button("Open Policy Simulator  →",use_container_width=True,key="home_var"):
                     st.session_state["_pending_nav"]="Policy Response & Dynamic Simulation"
@@ -406,12 +417,14 @@ else:
     page_title("Policy Response & Dynamic Simulation",
                "Compare dynamic adjustments with and without monetary or fiscal intervention", "▥")
 
-    path = Path(__file__).parent / "data" / "irf_results.csv"
+    root = Path(__file__).parent
+    master_path = root / "BOJ_Master_Dataset.csv"
+    esri_path = root / "data" / "esri_investment_quarterly.csv"
     try:
-        monetary_irfs = load_monetary_irfs(path)
-    except (ValueError, OSError, KeyError, TypeError) as exc:
-        st.error(f"Monetary IRF results are unavailable: {exc}")
-        st.info("The original project must provide data/irf_results.csv with GDP, inflation, and policy-rate responses.")
+        fitted_var = fit_four_var(str(master_path), str(esri_path))
+    except (ValueError, OSError, KeyError, TypeError, np.linalg.LinAlgError) as exc:
+        st.error(f"Could not estimate the four-variable VAR: {exc}")
+        st.info("Ensure BOJ_Master_Dataset.csv is in the GitHub root and data/esri_investment_quarterly.csv is uploaded. The page will not display invented dynamic paths.")
         st.stop()
 
     active_shocks = {k:float(v) for k,v in st.session_state.shocks.items() if abs(float(v))>1e-9}
@@ -457,12 +470,20 @@ else:
             st.caption("No additional discretionary policy innovation after the external shock. Endogenous interest rates may still change.")
 
     st.markdown('<div class="boj-section">3 &nbsp; Dynamic Impact Comparison</div>',unsafe_allow_html=True)
-    horizon=st.select_slider("Forecast horizon (quarters)",options=list(range(4,monetary_irfs['horizon']+1)),
-                             value=min(12,monetary_irfs['horizon']),key="policy_horizon")
+    st.caption(f"Estimated VAR({fitted_var.lag}) · {fitted_var.nobs} quarterly observations · "
+               f"{fitted_var.sample_start}–{fitted_var.sample_end} · "
+               f"spectral radius {fitted_var.spectral_radius:.3f} · "
+               "Y, P, K and i empirically propagated; L derived using L = Y/A₁.")
+    productivity_path = st.radio("Productivity A₁ assumption after the shock",
+        ["Permanent", "Impact quarter only"], horizontal=True,
+        help="Controls labor reconstruction only. The VAR, not an arbitrary decay coefficient, determines the dynamics of Y, P, K and i.")
+    horizon=st.select_slider("Forecast horizon (quarters)",options=list(range(4,41)),
+                             value=20,key="policy_horizon")
     try:
-        result=simulate(baseline,st.session_state.shocks,monetary_irfs,horizon=horizon,
+        result=simulate(baseline,st.session_state.shocks,fitted_var,horizon=horizon,
                         policy=mode,inflation_target=inflation_target,
-                        response_strength=strength,fiscal_change=fiscal_change)
+                        response_strength=strength,fiscal_change=fiscal_change,
+                        productivity_path=productivity_path)
     except (ValueError,ZeroDivisionError,OverflowError,FloatingPointError,KeyError) as exc:
         st.error(f"Could not simulate the scenario: {exc}")
         st.info("Try reducing the initial shock or fiscal spending change.")
@@ -471,7 +492,7 @@ else:
     df0=result['no']
     df1=result['with']
     c1,c2,c3=st.columns(3,gap="medium")
-    with c1:kpi("Horizon",f"{horizon} Q","Available empirical monetary IRF: 0–12 Q","▦")
+    with c1:kpi("Horizon",f"{horizon} Q","Estimated 4-variable VAR: 0–40 Q","▦")
     with c2:kpi("GDP effect · no policy",f"{df0.Y.iloc[-1]:+.2f}%",f"At quarter {horizon}","↗")
     with c3:kpi("GDP effect · with policy",f"{df1.Y.iloc[-1]:+.2f}%",f"At quarter {horizon}","▥")
 
@@ -519,17 +540,14 @@ else:
     st.download_button("Download scenario comparison (CSV)",export.to_csv(index=False).encode("utf-8"),
                        file_name="boj_policy_scenario_comparison.csv",mime="text/csv")
 
-    st.warning("**Research status — hybrid illustrative scenario, NOT a fully estimated five-variable VAR.** "
-        "The uploaded dataset provides only a 3-variable 5bp monetary-policy IRF, with no fitted VAR coefficient matrices. "
-        "The initial shock is propagated through a sequence of IS–LM comparative-static solutions using an "
-        f"assumed {DECAY:.2f} quarterly shock-persistence factor (not estimated). "
-        "Monetary policy effects on Y, P and i use Stefani's empirical IRF via superposition, "
-        "with a hypothetical inflation-feedback rule. L and K are reconstructed from structural identities. "
-        "Fiscal policy effects are structural comparative statics, not estimated fiscal-policy IRFs. "
-        "This comparison is not evidence that an identified policy would causally deliver the displayed outcomes.")
-    st.caption("Quarterly VAR inflation responses are cumulated to price-level deviations. "
-        "GDP growth responses were already cumulated in the supplied CSV. "
-        "Annual inflation deviations used by the feedback rule are inferred from the modeled price path "
-        "relative to an assumed 2% baseline CPI inflation. No implementation-delay control is used; "
-        "the response starts in the impact quarter. Maximum horizon follows the 12-quarter supplied IRFs. "
-        "The baseline is a demo calibration, not a validated Japan baseline.")
+    st.warning("**Interpretation:** Japan's GDP growth, CPI inflation, real investment growth and policy rate "
+        "are propagated by an estimated four-variable VAR. IS–LM equilibrium changes are mapped "
+        "to the VAR impact state as a hybrid-model assumption, not identified structural shocks. "
+        "Labor is derived from Y/A₁ under the selected productivity assumption. "
+        "The policy rate innovation uses a Cholesky ordering (Y, inflation, K, i). "
+        "Inflation targeting is an assumed feedback rule (at most 25bp cumulative absolute actions); "
+        "fiscal intervention is a comparative-static change in G mapped into a VAR initial state, "
+        "NOT an empirically identified fiscal-policy IRF. This simulator does not establish causal policy effects.")
+    st.caption("Y, P and K display cumulative quarterly growth/inflation deviations; i is in percentage points. "
+        "The inflation target refers to annual CPI, while the VAR inflation variable is quarterly. "
+        "No arbitrary 0.80 decay parameter is used. The baseline IS–LM calibration is still a demonstration.")

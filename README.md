@@ -1,96 +1,59 @@
-# BOJ Macroeconomic Policy Simulator — V7
+# BOJ Macroeconomic Policy Simulator — Four-variable VAR integration
 
-## What changed
+## Purpose and current status
 
-The V7 app redesign implements the approved white-and-navy dashboard aesthetic: a centered institutional masthead, navigation sidebar, Home/Overview, structural IS–LM and Price-Level PC, and VAR impulse-response pages. The core model and its calibration interface remain separate from the design. There is no AI integration, Taylor rule, or About section.
+The web dashboard retains the structural IS–LM + partially sticky-price model and six
+external shock controls (A1, A2, M, G, expected inflation, beta). Its Policy Response &
+Dynamic Simulation page estimates a **four-variable VAR** from Japanese quarterly data:
 
-## File layout
+1. GDP growth — log difference of real GDP, % per quarter
+2. Inflation — log difference of CPI, % per quarter (seasonality dummies)
+3. Real gross fixed capital formation growth — log difference of ESRI series, % per quarter
+4. Policy rate — BOJ policy rate proxy, percentage points
 
-- `app.py` — Streamlit interface and Plotly visualization (V7)
-- `model.py` — structural equilibrium equations and numerical solver
-- `config.py` — baseline configuration; replace demonstration values after Member 4 calibration
-- `var_io.py` — empirical VAR CSV validation and import
-- `data/irf_results.csv` — optional future Member 5 results (not included)
-- `.streamlit/config.toml` — approved app palette
-- `test_model.py` — numerical tests
-- `requirements.txt` — runtime dependencies
+The GUI displays **Y, P, L, K, i**:
+- GDP Y, CPI price level P and investment K are obtained by cumulating the estimated VAR's log growth and inflation deviations; interest rate i comes from the VAR.
+- Labor L is calculated structurally using `L_t = Y_t / A1_t`. The user selects whether an A1 shock permanently affects productivity or is an impact-quarter-only change. **L is not an estimated VAR variable.**
+- K is the current investment flow (gross fixed capital formation), **not capital stock**.
 
-## Run locally
+## Input data
+
+- `BOJ_Master_Dataset.csv` — **already in the user's GitHub repository root**; it must stay there. Contains quarterly real GDP, CPI and rate proxy.
+- `data/esri_investment_quarterly.csv` — included in this update, extracted **without changing the source numbers** from the provided ESRI real seasonally adjusted national accounts CSV, column 27, `Gross Fixed Capital Formation`, in 2020 chained-price billions of yen, annualized levels, 1994Q1–2026Q3.
+
+Dates are normalized to quarter starts and joined on overlapping observations. No interpolation.
+The master file is read at Streamlit startup; coefficients are fitted locally in the app and cached for the session. This avoids relying on a separately uploaded coefficient JSON. The script `analysis/var_analysis.py` separately exports fitted coefficients, diagnostics and the four-variable identified monetary IRF.
+
+## Run and deploy
 
 ```bash
 python -m pip install -r requirements.txt
+python analysis/var_analysis.py --master BOJ_Master_Dataset.csv --esri data/esri_investment_quarterly.csv
 python -m streamlit run app.py
 ```
 
-## Deploy to existing GitHub repository
+To deploy, upload the changed root `.py` files and `data/esri_investment_quarterly.csv` to the corresponding GitHub paths. **Do not overwrite or delete the existing `BOJ_Master_Dataset.csv`.** The current deployed site should continue using `main / app.py`.
 
-Open the **contents** of `BOJ_Simulator_V7` on your computer and upload the files into the **root** of your existing `BOJ` repository. Do not upload an enclosing `BOJ_Simulator_V7` folder. Also upload `.streamlit/config.toml` into the GitHub `.streamlit/` directory to preserve the theme. Replace `app.py`, `model.py`, `config.py`, `var_io.py`, `requirements.txt`, `README.md`, `test_model.py`.
+## Dynamics and policy scenarios
 
-An already-deployed Streamlit Community Cloud app pointed at `main / app.py` should redeploy after committing changes.
+- VAR lag order is selected by BIC among **stable** reduced-form VAR(p) fits, p=1..4. The resulting 4×4 lag coefficient matrices determine adjustment; **no 0.80 persistence assumption** remains.
+- External shock mapping: the IS–LM comparative-static differences in output, price, investment and nominal rate are treated as **time-zero deviations** in the transformed VAR variables. This mapping is a modeling assumption, **not structural shock identification**.
+- No additional policy: initial mapped state then no further unexpected innovations. VAR rate can move endogenously.
+- Monetary intervention: a hypothetical inflation-targeting feedback rule adds Cholesky-identified rate innovations over time (10/25/40bp per one percentage point of annual inflation gap; capped at 25bp cumulative absolute action). Monetary policy is not assumed to fix inflation exactly at its target.
+- Fiscal intervention: change G in the structural model, recompute the impact equilibrium and feed the altered **initial condition** into the same estimated VAR. This is *not* an empirically identified fiscal-policy IRF.
+- The 2% baseline annual CPI inflation is assumed for the feedback rule; quarterly CPI growth responses are summed across up to four quarters to approximate the annual deviation.
+- A stable VAR in differences does not necessarily imply GDP level or price level deviations return to zero. Report long horizons as conditional cumulative responses, not permanent equilibrium predictions.
 
-## Japan calibration
+## Identification and caveats
 
-The present default baseline is an internally consistent **demonstration** scenario, not Japanese macroeconomic estimates. Member 4 should adjust `get_baseline()` in `config.py` after the parameter definition, frequency, units and equilibrium checks are resolved. The six shock sliders are defined as relative percentage changes for `A1`, `A2`, `M^S`, `G`, `beta`; expected inflation uses percentage points.
+The rate is ordered last in Cholesky identification: output growth, inflation, investment growth, rate. A monetary innovation has no contemporaneous effects on the first three transformed variables. Different ordering changes the result. The reduced-form VAR's coefficients are estimated, but the structural shock-to-initial-state bridge, monetary reaction function and fiscal response mapping are scenario assumptions. No claim of causally identified fiscal, productivity or other structural shocks is made. Inflation targets are annual CPI; the empirical VAR uses quarterly CPI inflation. The IS–LM baseline remains a demonstration calibration awaiting group input.
 
-## VAR data
+## Tests
 
-Member 5 can export a CSV with columns:
-
-```text
-shock,horizon,variable,response,lower,upper
+```bash
+python test_model.py
+python test_fitted_var.py
+python test_policy_simulation.py
 ```
 
-One row per shock x horizon x response variable. Place it at `data/irf_results.csv` or upload it in the VAR page. Confidence bounds and response units must correspond to Member 5's identified VAR specification. No fake Japanese IRFs are included. The layout and charts automatically populate from the real file.
-
-## Chart interpretation
-
-The IS–LM plot holds each respective scenario's equilibrium price fixed when displaying its LM curve; the price-level plot holds each scenario's investment/interest rate conditions fixed. The *equilibrium points themselves* are computed jointly from the structural model. The current model combines a course-based optimizing IS with an extended partially-sticky-price rule; this is a calibrated teaching model, not a fully estimated Japan DSGE.
-
-
-## V7.1 theme compatibility
-V7.1 adds built-in navy/blue CSS fallbacks to `app.py` so that theme color is stable even if the `.streamlit/` hidden folder is not uploaded. The `.streamlit/config.toml` file remains recommended.
-
-## Policy Response & Dynamic Simulation (integrated scenario page)
-
-Use the **Main Model — IS–LM** sidebar to set the six structural economic
-shocks. Navigate to **Policy Response & Dynamic Simulation** to compare five
-variables, **Output (Y), Price Level (P), Labor (L), Investment (K), and
-Nominal Interest Rate (i)**, over the available quarterly horizon (currently
-12 quarters). Select no additional policy, a monetary policy aimed at an
-annual CPI inflation target (default 2%), or a discretionary government
-spending change. There is no implementation-delay input or manual interest
-rate adjustment input. Download each two-scenario comparison as CSV.
-
-### Important empirical limitation
-
-This repo contains only the **three-variable reduced-form/Cholesky monetary
-policy IRF CSV**, not the source estimation workbook, estimated VAR coefficient
-matrices or a fiscal-shock identification. The five-variable output is therefore
-**an illustrative hybrid simulation, not five estimated VAR impulse responses**:
-
-- Baseline without additional intervention: repeatedly solve structural
-  comparative-static equilibria after assuming the economic shock decays by
-  a factor of **0.80 per quarter**. This persistence is a scenario assumption,
-  **not empirically estimated**.
-- Monetary response: infer price-level responses by cumulating the supplied
-  quarterly-inflation IRFs and add the supplied GDP-level and policy-rate IRFs.
-  A **hypothetical** annual inflation-feedback rule generates policy innovations
-  using Gradual / Standard / Strong coefficients of **10 / 25 / 40 bp per 1pp
-  annual inflation gap**, with an absolute **25bp total-policy-innovation cap**
-  to avoid extreme extrapolation. The starting baseline assumes 2% annual CPI
-  inflation. These are **not** calibrated BOJ reaction-function parameters.
-- Labor is computed from the structural Y/A1 production identity and Investment
-  (K) from the investment condition conditional on the chosen interest path.
-  These are **derived**, not empirically estimated labor and investment IRFs.
-- Fiscal response: re-solve the static structural model with a persistent
-  government-spending change. **Not** a fiscal VAR impulse response.
-- The calibrated baseline itself is still a **demo**, not observed Japan.
-
-Do not describe these plots as estimated causal effects, or as VAR estimates
-under a literal no-policy-response restriction. No additional policy innovations
-is different from holding the interest rate constant.
-
-Run `python test_model.py` and `python test_policy_simulation.py` before deploy.
-For a fully estimated integrated empirical scenario, provide the original
-`BOJ_Master_Dataset.xlsx`, export VAR coefficient matrices and identify fiscal
-shocks using additional fiscal-spending data/assumptions.
+`test_fitted_var.py` includes a synthetic quarterly dataset to test the fitting pipeline without inventing Japan estimates. To verify the real Japan VAR estimates, run the analysis script with the repository's master file and review the `var_output/diagnostics.txt` report.
