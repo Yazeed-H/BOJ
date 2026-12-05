@@ -17,7 +17,8 @@ from model import (
     apply_shocks, solve, is_interest, lm_interest, price_level,
     baseline_checks,
 )
-from policy_simulation import simulate, load_monetary_irfs, VARIABLES, LABELS, UNITS, DECAY
+from policy_simulation import simulate, VARIABLES, LABELS, UNITS
+from fitted_var import FittedVAR
 
 st.set_page_config(
     page_title="BOJ | Macroeconomic Policy Simulator",
@@ -31,6 +32,11 @@ from theme import CHART
 GRID=CHART["grid"]
 
 st.markdown("<style>"+theme.css()+"</style>", unsafe_allow_html=True)
+
+
+@st.cache_resource(show_spinner="Estimating quarterly Japanese VAR…")
+def fit_four_var(master_path, esri_path):
+    return FittedVAR.fit(master_path, esri_path)
 
 
 def header():
@@ -61,9 +67,10 @@ HOVERLABEL=dict(bgcolor=CHART["hover_bg"],bordercolor=CHART["hover_border"],
 # Interactive toolbar for the two main diagrams: zoom, pan, reset, save image.
 ZOOM_CONFIG={"displayModeBar":True,"displaylogo":False,"scrollZoom":True,
              "doubleClick":"reset",
-             "modeBarButtonsToRemove":["select2d","lasso2d","autoScale2d"],
+             # Pan first (and active by default), then box-zoom, zoom in/out, reset, save.
+             "modeBarButtons":[["pan2d","zoom2d","zoomIn2d","zoomOut2d","resetScale2d","toImage"]],
              "toImageButtonOptions":{"format":"png","scale":2}}
-ZOOM_HINT="Drag to zoom · scroll wheel to zoom · shift-drag to pan · double-click to reset"
+ZOOM_HINT="Drag to pan · scroll wheel to zoom · magnifier tool for box-zoom · double-click to reset"
 
 
 def fig_style(fig, height=340, mini=False):
@@ -73,7 +80,7 @@ def fig_style(fig, height=340, mini=False):
         font=dict(family="Segoe UI, Arial",size=11 if not mini else 9,color=CHART["text"]),
         showlegend=not mini, legend=dict(orientation="h",x=0.0,y=-.27,font=dict(size=10)),
         hovermode="x unified",hoverlabel=HOVERLABEL,
-        dragmode="zoom" if not mini else False,
+        dragmode="pan" if not mini else False,
     )
     fig.update_xaxes(showline=True,linecolor=CHART["axis"],gridcolor=GRID,zeroline=False,ticks="outside",tickcolor=CHART["tick"])
     fig.update_yaxes(showline=True,linecolor=CHART["axis"],gridcolor=GRID,zeroline=False,ticks="outside",tickcolor=CHART["tick"])
@@ -304,12 +311,14 @@ else:
     page_title("Policy Response & Dynamic Simulation",
                "Compare dynamic adjustments with and without monetary or fiscal intervention", "▥")
 
-    path = Path(__file__).parent / "data" / "irf_results.csv"
+    root = Path(__file__).parent
+    master_path = root / "BOJ_Master_Dataset.csv"
+    esri_path = root / "data" / "esri_investment_quarterly.csv"
     try:
-        monetary_irfs = load_monetary_irfs(path)
-    except (ValueError, OSError, KeyError, TypeError) as exc:
-        st.error(f"Monetary IRF results are unavailable: {exc}")
-        st.info("The original project must provide data/irf_results.csv with GDP, inflation, and policy-rate responses.")
+        fitted_var = fit_four_var(str(master_path), str(esri_path))
+    except (ValueError, OSError, KeyError, TypeError, np.linalg.LinAlgError) as exc:
+        st.error(f"Could not estimate the four-variable VAR: {exc}")
+        st.info("Ensure BOJ_Master_Dataset.csv is in the GitHub root and data/esri_investment_quarterly.csv is uploaded. The page will not display invented dynamic paths.")
         st.stop()
 
     # beta is "active" when it differs from the baseline level; the rest when nonzero.
@@ -360,12 +369,20 @@ else:
             st.caption("No additional discretionary policy innovation after the external shock. Endogenous interest rates may still change.")
 
     st.markdown('<div class="boj-section">3 &nbsp; Dynamic Impact Comparison</div>',unsafe_allow_html=True)
-    horizon=st.select_slider("Forecast horizon (quarters)",options=list(range(4,monetary_irfs['horizon']+1)),
-                             value=min(12,monetary_irfs['horizon']),key="policy_horizon")
+    st.caption(f"Estimated VAR({fitted_var.lag}) · {fitted_var.nobs} quarterly observations · "
+               f"{fitted_var.sample_start}–{fitted_var.sample_end} · "
+               f"spectral radius {fitted_var.spectral_radius:.3f} · "
+               "Y, P, K and i empirically propagated; L derived using L = Y/A₁.")
+    productivity_path = st.radio("Productivity A₁ assumption after the shock",
+        ["Permanent", "Impact quarter only"], horizontal=True,
+        help="Controls labor reconstruction only. The VAR, not an arbitrary decay coefficient, determines the dynamics of Y, P, K and i.")
+    horizon=st.select_slider("Forecast horizon (quarters)",options=list(range(4,41)),
+                             value=20,key="policy_horizon")
     try:
-        result=simulate(baseline,st.session_state.shocks,monetary_irfs,horizon=horizon,
+        result=simulate(baseline,st.session_state.shocks,fitted_var,horizon=horizon,
                         policy=mode,inflation_target=inflation_target,
-                        response_strength=strength,fiscal_change=fiscal_change)
+                        response_strength=strength,fiscal_change=fiscal_change,
+                        productivity_path=productivity_path)
     except (ValueError,ZeroDivisionError,OverflowError,FloatingPointError,KeyError) as exc:
         st.error(f"Could not simulate the scenario: {exc}")
         st.info("Try reducing the initial shock or fiscal spending change.")
@@ -374,7 +391,7 @@ else:
     df0=result['no']
     df1=result['with']
     c1,c2,c3=st.columns(3,gap="medium")
-    with c1:kpi("Horizon",f"{horizon} Q","Available empirical monetary IRF: 0–12 Q","▦")
+    with c1:kpi("Horizon",f"{horizon} Q","Estimated 4-variable VAR: 0–40 Q","▦")
     with c2:kpi("GDP effect · no policy",f"{df0.Y.iloc[-1]:+.2f}%",f"At quarter {horizon}","↗")
     with c3:kpi("GDP effect · with policy",f"{df1.Y.iloc[-1]:+.2f}%",f"At quarter {horizon}","▥")
 
@@ -422,18 +439,3 @@ else:
         export[f"{key}_with_policy"] = df1[key]
     st.download_button("Download scenario comparison (CSV)",export.to_csv(index=False).encode("utf-8"),
                        file_name="boj_policy_scenario_comparison.csv",mime="text/csv")
-
-    st.warning("**Research status — hybrid illustrative scenario, NOT a fully estimated five-variable VAR.** "
-        "The uploaded dataset provides only a 3-variable 5bp monetary-policy IRF, with no fitted VAR coefficient matrices. "
-        "The initial shock is propagated through a sequence of IS–LM comparative-static solutions using an "
-        f"assumed {DECAY:.2f} quarterly shock-persistence factor (not estimated). "
-        "Monetary policy effects on Y, P and i use Stefani's empirical IRF via superposition, "
-        "with a hypothetical inflation-feedback rule. L and K are reconstructed from structural identities. "
-        "Fiscal policy effects are structural comparative statics, not estimated fiscal-policy IRFs. "
-        "This comparison is not evidence that an identified policy would causally deliver the displayed outcomes.")
-    st.caption("Quarterly VAR inflation responses are cumulated to price-level deviations. "
-        "GDP growth responses were already cumulated in the supplied CSV. "
-        "Annual inflation deviations used by the feedback rule are inferred from the modeled price path "
-        "relative to an assumed 2% baseline CPI inflation. No implementation-delay control is used; "
-        "the response starts in the impact quarter. Maximum horizon follows the 12-quarter supplied IRFs. "
-        "The baseline is calibrated to 2026 Q1 Japanese data; β, η, μ and available hours are assumptions.")
