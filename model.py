@@ -3,7 +3,7 @@
 The investment, Euler and clearing conditions follow ECON 9503 / Kurlat.
 Price-setting extends Kurlat 14.7 (which uses exogenous investment) to
 endogenous investment K and government demand G. Parameters are calibrated
-for an internally consistent DEMONSTRATION baseline, not observed Japan values.
+for a Japan baseline calibrated in config.py (the demo baseline below is test-only).
 """
 from dataclasses import dataclass, replace
 import numpy as np
@@ -115,7 +115,7 @@ def solve(p, reference_y=None):
 
 
 def make_demo_baseline():
-    """Produce an exactly consistent demonstrator; replace with Member 4 calibration."""
+    """Produce an exactly consistent demonstrator; used only by the test suite; the app uses config.get_baseline()."""
     base = Parameters()
     y0 = 0.70
     i0 = 0.005
@@ -129,16 +129,17 @@ def make_demo_baseline():
 
 
 def apply_shocks(b, shocks):
-    """Five level % changes and one inflation expectations pp change.
+    """Four level % changes, one inflation expectations pp change, one beta level.
 
-    Beta is a relative percent change (allowed to remain >0 even if >1).
+    Beta is NOT a percentage: shocks['beta'] is the new discount factor itself
+    (e.g. 0.9975 is the baseline). If omitted, beta stays at its baseline value.
     All other proportional shocks must preserve positive levels.
     """
     mult=lambda key: 1.0 + shocks.get(key, 0.0)/100.0
     return replace(b,
         a1=b.a1*mult('a1'), a2=b.a2*mult('a2'),
         money=b.money*mult('money'), g=b.g*mult('g'),
-        beta=b.beta*mult('beta'), pi_e=b.pi_e+shocks.get('pi_e',0.0)/100.0)
+        beta=shocks.get('beta', b.beta), pi_e=b.pi_e+shocks.get('pi_e',0.0)/100.0)
 
 
 def baseline_checks(p, eq):
